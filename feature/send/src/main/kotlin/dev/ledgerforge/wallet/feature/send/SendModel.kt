@@ -88,10 +88,19 @@ data class SendModel(
     val step: SendStep = SendStep.Editing(),
 ) {
     /** On the form: the chosen source wallet, or the first one. */
-    val source: Wallet? get() = TODO()
+    val source: Wallet?
+        get() {
+            val form = step as? SendStep.Editing ?: return null
+            return wallets.firstOrNull { it.id == form.sourceId } ?: wallets.firstOrNull()
+        }
 
     /** On the form: the chosen destination, or the first wallet that isn't the source. */
-    val destination: Wallet? get() = TODO()
+    val destination: Wallet?
+        get() {
+            val form = step as? SendStep.Editing ?: return null
+            val sourceId = source?.id
+            return wallets.firstOrNull { it.id == form.destinationId } ?: wallets.firstOrNull { it.id != sourceId }
+        }
 }
 
 sealed interface SendEvent {

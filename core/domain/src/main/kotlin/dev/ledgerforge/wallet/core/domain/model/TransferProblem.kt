@@ -19,4 +19,12 @@ fun checkTransfer(
     source: Wallet,
     destination: Wallet,
     amount: Money,
-): TransferProblem? = TODO()
+): TransferProblem? =
+    when {
+        !amount.isPositive -> TransferProblem.AmountNotPositive
+        source.id == destination.id -> TransferProblem.SameWallet
+        amount.currency != source.availableBalance.currency -> TransferProblem.CurrencyMismatch
+        amount.currency != destination.availableBalance.currency -> TransferProblem.CurrencyMismatch
+        amount > source.availableBalance -> TransferProblem.InsufficientFunds
+        else -> null
+    }

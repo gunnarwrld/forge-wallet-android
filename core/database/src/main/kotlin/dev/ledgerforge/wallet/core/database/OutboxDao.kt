@@ -76,7 +76,8 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox WHERE idempotency_key = :key")
     suspend fun getByKey(key: String): OutboxEntity?
 
-    fun observeStatus(key: String): Flow<TransferStatusRow?> = TODO()
+    @Query("SELECT status, failure_http_status FROM outbox WHERE idempotency_key = :key")
+    fun observeStatus(key: String): Flow<TransferStatusRow?>
 
     /**
      * Queues a failed row's request again as a new row under [newKey], and dismisses the failed

@@ -8,6 +8,7 @@ import dev.ledgerforge.wallet.core.database.OutboxDao
 import dev.ledgerforge.wallet.core.database.OutboxEntity
 import dev.ledgerforge.wallet.core.database.OutboxStatus
 import dev.ledgerforge.wallet.core.database.RetryOutcome
+import dev.ledgerforge.wallet.core.database.TransferStatusRow
 import dev.ledgerforge.wallet.core.database.WalletRow
 import dev.ledgerforge.wallet.core.domain.model.AccountId
 import dev.ledgerforge.wallet.core.domain.model.ActivityItem
@@ -44,7 +45,7 @@ class OfflineFirstWalletRepository
 
         override fun observeActivity(): Flow<List<ActivityItem>> = activity.observe().map { rows -> rows.map(ActivityRow::toActivityItem) }
 
-        override fun observeTransfer(id: String): Flow<ActivityStatus?> = TODO()
+        override fun observeTransfer(id: String): Flow<ActivityStatus?> = outbox.observeStatus(id).map { it?.toActivityStatus() }
 
         override suspend fun queueTransfer(
             source: AccountId,
@@ -109,6 +110,15 @@ internal fun ActivityRow.toActivityItem(): ActivityItem =
                 else -> ActivityStatus.Failed(failureHttpStatus.toTransferFailure())
             },
     )
+
+private fun TransferStatusRow.toActivityStatus(): ActivityStatus? =
+    when (status) {
+        OutboxStatus.PENDING -> ActivityStatus.Pending
+        OutboxStatus.SETTLED -> ActivityStatus.Settled
+        OutboxStatus.RECONCILED -> ActivityStatus.Posted
+        OutboxStatus.FAILED -> ActivityStatus.Failed(failureHttpStatus.toTransferFailure())
+        OutboxStatus.DISMISSED -> null
+    }
 
 private fun Int?.toTransferFailure(): TransferFailure =
     when (this) {

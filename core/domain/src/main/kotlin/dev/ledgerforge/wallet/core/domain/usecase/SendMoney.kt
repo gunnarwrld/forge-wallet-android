@@ -1,9 +1,11 @@
 package dev.ledgerforge.wallet.core.domain.usecase
 
+import dev.ledgerforge.wallet.core.domain.model.QueueResult
 import dev.ledgerforge.wallet.core.domain.model.SyncRequester
 import dev.ledgerforge.wallet.core.domain.model.TransferProblem
 import dev.ledgerforge.wallet.core.domain.model.Wallet
 import dev.ledgerforge.wallet.core.domain.model.WalletRepository
+import dev.ledgerforge.wallet.core.domain.model.checkTransfer
 import dev.ledgerforge.wallet.core.money.Money
 import javax.inject.Inject
 
@@ -29,5 +31,17 @@ class SendMoney
             source: Wallet,
             destination: Wallet,
             amount: Money,
-        ): SendResult = TODO()
+        ): SendResult {
+            checkTransfer(source, destination, amount)?.let { return SendResult.Refused(it) }
+            return when (val queued = repository.queueTransfer(source.id, destination.id, amount)) {
+                is QueueResult.Queued -> {
+                    sync.requestSync()
+                    SendResult.Queued(queued.id)
+                }
+
+                QueueResult.InsufficientFunds -> {
+                    SendResult.Refused(TransferProblem.InsufficientFunds)
+                }
+            }
+        }
     }

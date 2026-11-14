@@ -6,7 +6,7 @@ import org.junit.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-class TransferChecksTest {
+class TransferProblemTest {
     private val sek = CurrencyCode.of("SEK")
     private val alice = Wallet(AccountId("alice"), "Alice", Money(10_000, sek), Money(8_000, sek))
     private val bob = Wallet(AccountId("bob"), "Bob", Money(0, sek), Money(0, sek))
