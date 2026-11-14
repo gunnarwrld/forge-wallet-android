@@ -34,7 +34,10 @@ android {
 
 dependencies {
     implementation(libs.androidx.activity.compose)
+    // The fingerprint prompt falls back to an AppCompat dialog on API 26-27, so the window theme is AppCompat.
+    implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.fragment)
     implementation(libs.androidx.hilt.work)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.navigation3)

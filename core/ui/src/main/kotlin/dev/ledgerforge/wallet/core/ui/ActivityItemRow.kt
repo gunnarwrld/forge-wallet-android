@@ -23,7 +23,7 @@ fun ActivityItemRow(
             ActivityStatus.Pending -> R.string.activity_pending
             ActivityStatus.Settled -> R.string.activity_settled
             ActivityStatus.Posted -> null
-            is ActivityStatus.Failed -> status.reason.label()
+            is ActivityStatus.Failed -> status.reason.labelRes()
         }
     TransactionRow(
         title = item.accountName,
@@ -35,7 +35,11 @@ fun ActivityItemRow(
     )
 }
 
-private fun TransferFailure.label(): Int =
+/** Why Ledger Forge refused a transfer, in words. */
+@Composable
+fun failureLabel(reason: TransferFailure): String = stringResource(reason.labelRes())
+
+private fun TransferFailure.labelRes(): Int =
     when (this) {
         TransferFailure.InsufficientFunds -> R.string.activity_failed_funds
         TransferFailure.AccountNotFound -> R.string.activity_failed_account

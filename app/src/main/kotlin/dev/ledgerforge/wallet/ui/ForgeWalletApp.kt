@@ -48,8 +48,8 @@ fun ForgeWalletApp(modifier: Modifier = Modifier) {
                 }
                 entry<SendRoute> {
                     SendScreen(
-                        onQueued = { backStack.removeLastOrNull() },
-                        onCancel = { backStack.removeLastOrNull() },
+                        onDone = { backStack.removeLastOrNull() },
+                        onBack = { backStack.removeLastOrNull() },
                     )
                 }
             },

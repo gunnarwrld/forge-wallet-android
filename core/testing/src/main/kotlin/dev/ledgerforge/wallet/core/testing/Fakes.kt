@@ -23,6 +23,7 @@ class FakeWalletRepository : WalletRepository {
     val wallets = MutableStateFlow<List<Wallet>>(emptyList())
     val activity = MutableStateFlow<List<ActivityItem>>(emptyList())
     val queued = mutableListOf<QueuedTransfer>()
+
     /** What the next queueTransfer returns. Null queues it as "transfer-N", counting from 1. */
     var nextQueueResult: QueueResult? = null
 

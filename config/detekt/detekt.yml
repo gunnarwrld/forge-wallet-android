@@ -11,6 +11,10 @@ complexity:
     ignoreDefaultParameters: true
   CyclomaticComplexMethod:
     allowedComplexity: 18
+  TooManyFunctions:
+    # A Room DAO is a list of queries: its size follows the schema, not a design smell.
+    ignoreAnnotated:
+      - Dao
 
 style:
   MagicNumber:
