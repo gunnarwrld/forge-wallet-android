@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
@@ -123,6 +124,8 @@ private fun SendContent(
             Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
+                // Scaffold leaves the keyboard out of its insets, so keep Continue above it ourselves.
+                .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(ForgeTheme.spacing.md)
         when (step) {
