@@ -71,6 +71,8 @@ class ActivityViewModelTest {
 
                 assertEquals(ActivityMessage.RetryNeedsFunds, expectMostRecentItem().message)
             }
+            // RetryTransfer refreshes balances, so the next tap sees money that has arrived since.
+            assertEquals(1, sync.immediateRequests)
         }
 
     @Test

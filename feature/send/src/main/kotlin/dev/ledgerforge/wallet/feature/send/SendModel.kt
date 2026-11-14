@@ -152,6 +152,9 @@ sealed interface SendEffect {
     data class Observe(
         val id: String,
     ) : SendEffect
+
+    /** The balances may be stale: money can arrive behind the app's back. */
+    data object RefreshBalances : SendEffect
 }
 
 data class Next(

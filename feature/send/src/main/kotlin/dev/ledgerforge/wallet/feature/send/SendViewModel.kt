@@ -3,6 +3,7 @@ package dev.ledgerforge.wallet.feature.send
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.ledgerforge.wallet.core.domain.model.SyncRequester
 import dev.ledgerforge.wallet.core.domain.model.WalletRepository
 import dev.ledgerforge.wallet.core.domain.usecase.SendMoney
 import kotlinx.coroutines.Job
@@ -22,6 +23,7 @@ class SendViewModel
     constructor(
         private val repository: WalletRepository,
         private val sendMoney: SendMoney,
+        private val sync: SyncRequester,
     ) : ViewModel() {
         private val model = MutableStateFlow(SendModel())
         private val authentication = Channel<TransferDraft>(Channel.BUFFERED)
@@ -55,6 +57,10 @@ class SendViewModel
                         val draft = effect.draft
                         onEvent(SendEvent.QueueFinished(sendMoney(draft.source, draft.destination, draft.amount)))
                     }
+                }
+
+                SendEffect.RefreshBalances -> {
+                    Unit
                 }
 
                 is SendEffect.Observe -> {

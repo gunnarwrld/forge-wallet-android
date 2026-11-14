@@ -84,6 +84,47 @@ class SendReducerTest {
     }
 
     @Test
+    fun `a funds refusal asks for fresh balances, and other refusals don't`() {
+        assertEquals(SendEffect.RefreshBalances, reduce(start, EditAmount("1000.01"), Continue).effect)
+
+        listOf("", "0", "12a", "12.505").forEach { input ->
+            assertNull(reduce(start, EditAmount(input), Continue).effect, "for '$input'")
+        }
+        assertNull(reduce(start, SelectDestination(alice.id), EditAmount("1"), Continue).effect)
+    }
+
+    @Test
+    fun `fresh balances that cover the amount clear the funds error`() {
+        val refused = reduce(start, EditAmount("1000.01"), Continue).model
+        val toppedUp = alice.copy(availableBalance = Money(100_001, sek))
+
+        val next = reduce(refused, WalletsChanged(listOf(toppedUp, bob)))
+
+        // Cleared, not reviewed: moving on still takes a tap.
+        assertEquals(SendStep.Editing(amountText = "1000.01"), next.model.step)
+        assertNull(next.effect)
+    }
+
+    @Test
+    fun `fresh balances that still fall short keep the funds error`() {
+        val refused = reduce(start, EditAmount("1000.01"), Continue).model
+        val stillShort = alice.copy(availableBalance = Money(100_000, sek))
+
+        val next = reduce(refused, WalletsChanged(listOf(stillShort, bob)))
+
+        assertEquals(SendStep.Editing(amountText = "1000.01", error = SendError.InsufficientFunds), next.model.step)
+    }
+
+    @Test
+    fun `fresh balances leave other errors alone`() {
+        val refused = reduce(start, EditAmount("0"), Continue).model
+
+        val next = reduce(refused, WalletsChanged(listOf(alice.copy(availableBalance = Money(200_000, sek)), bob)))
+
+        assertEquals(SendStep.Editing(amountText = "0", error = SendError.AmountNotPositive), next.model.step)
+    }
+
+    @Test
     fun `choosing wallets changes the defaults`() {
         val model = reduce(start, SelectSource(bob.id), SelectDestination(alice.id)).model
 

@@ -21,16 +21,28 @@ class RetryTransferTest {
 
             assertEquals(listOf("failed-1"), repository.retried)
             assertEquals(1, sync.requests)
+            assertEquals(0, sync.immediateRequests)
         }
 
     @Test
-    fun `a retry that was not queued does not sync`() =
+    fun `a retry refused for funds refreshes balances, so the next tap sees money that arrived`() =
         runTest {
-            listOf(RetryResult.InsufficientFunds, RetryResult.NothingToRetry).forEach { result ->
-                repository.retryResult = result
-                assertEquals(result, retryTransfer("failed-1"))
-            }
+            repository.retryResult = RetryResult.InsufficientFunds
+
+            assertEquals(RetryResult.InsufficientFunds, retryTransfer("failed-1"))
 
             assertEquals(0, sync.requests)
+            assertEquals(1, sync.immediateRequests)
+        }
+
+    @Test
+    fun `nothing to retry syncs nothing`() =
+        runTest {
+            repository.retryResult = RetryResult.NothingToRetry
+
+            assertEquals(RetryResult.NothingToRetry, retryTransfer("failed-1"))
+
+            assertEquals(0, sync.requests)
+            assertEquals(0, sync.immediateRequests)
         }
 }

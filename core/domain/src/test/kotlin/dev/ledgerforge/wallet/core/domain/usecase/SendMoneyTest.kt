@@ -31,6 +31,7 @@ class SendMoneyTest {
             assertEquals(SendResult.Queued("transfer-1"), result)
             assertEquals(listOf(QueuedTransfer(alice.id, bob.id, Money(1_250, sek))), repository.queued)
             assertEquals(1, sync.requests)
+            assertEquals(0, sync.immediateRequests)
         }
 
     @Test
@@ -60,19 +61,32 @@ class SendMoneyTest {
         }
 
     @Test
-    fun `refuses more than the available balance before queueing`() =
+    fun `refuses more than the available balance before queueing, and refreshes that balance`() =
         runTest {
             assertEquals(SendResult.Refused(TransferProblem.InsufficientFunds), sendMoney(alice, bob, Money(10_001, sek)))
             assertEquals(emptyList(), repository.queued)
+            // The balance is the last one pulled, and money may have arrived since. The next try sees it.
+            assertEquals(1, sync.immediateRequests)
         }
 
     @Test
-    fun `reports insufficient funds from the queue and does not sync`() =
+    fun `insufficient funds from the queue refreshes balances instead of syncing a transfer`() =
         runTest {
             repository.nextQueueResult = QueueResult.InsufficientFunds
 
             assertEquals(SendResult.Refused(TransferProblem.InsufficientFunds), sendMoney(alice, bob, Money(100, sek)))
             assertEquals(0, sync.requests)
+            assertEquals(1, sync.immediateRequests)
+        }
+
+    @Test
+    fun `refusals a fresh balance can't change don't refresh`() =
+        runTest {
+            sendMoney(alice, bob, Money(0, sek))
+            sendMoney(alice, alice, Money(100, sek))
+            sendMoney(alice, bob, Money(100, eur))
+
+            assertEquals(0, sync.immediateRequests)
         }
 
     private fun wallet(

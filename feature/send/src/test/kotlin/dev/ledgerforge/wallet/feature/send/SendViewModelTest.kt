@@ -31,13 +31,27 @@ class SendViewModelTest {
     private val bob = wallet("bob", 25_000)
     private val repository = FakeWalletRepository().apply { wallets.value = listOf(alice, bob) }
     private val sync = FakeSyncRequester()
-    private val viewModel by lazy { SendViewModel(repository, SendMoney(repository, sync)) }
+    private val viewModel by lazy { SendViewModel(repository, SendMoney(repository, sync), sync) }
 
     private val step get() = viewModel.state.value.step
 
     private fun send(vararg events: SendEvent) = events.forEach(viewModel::onEvent)
 
     private fun draft(minor: Long) = TransferDraft(alice, bob, Money(minor, sek))
+
+    @Test
+    fun `a funds refusal on the form refreshes balances, and money that arrives clears it`() =
+        runTest {
+            send(EditAmount("1000.01"), Continue)
+
+            assertEquals(SendStep.Editing(amountText = "1000.01", error = SendError.InsufficientFunds), step)
+            assertEquals(1, sync.immediateRequests)
+
+            repository.wallets.value = listOf(alice.copy(availableBalance = Money(100_001, sek)), bob)
+
+            assertEquals(SendStep.Editing(amountText = "1000.01"), step)
+            assertEquals(0, sync.requests)
+        }
 
     @Test
     fun `starts on the form with two different wallets`() {
