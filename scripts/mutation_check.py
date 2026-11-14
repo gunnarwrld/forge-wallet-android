@@ -9,12 +9,16 @@ import glob, html, os, re, subprocess, sys
 
 SYNC = "core/data/src/main/kotlin/dev/ledgerforge/wallet/core/data/WalletSynchronizer.kt"
 REQ = "core/data/src/main/kotlin/dev/ledgerforge/wallet/core/data/WorkManagerSyncRequester.kt"
-SEND = "feature/send/src/main/kotlin/dev/ledgerforge/wallet/feature/send/SendViewModel.kt"
+REDUCER = "feature/send/src/main/kotlin/dev/ledgerforge/wallet/feature/send/SendReducer.kt"
+DRAFT = "feature/send/src/main/kotlin/dev/ledgerforge/wallet/feature/send/SendModel.kt"
+POLICY = "core/domain/src/main/kotlin/dev/ledgerforge/wallet/core/domain/model/StepUpPolicy.kt"
 OUTBOX = "core/database/src/main/kotlin/dev/ledgerforge/wallet/core/database/OutboxDao.kt"
 CLIENT = "core/network/src/main/kotlin/dev/ledgerforge/wallet/core/network/LedgerClient.kt"
 REPO = "core/data/src/main/kotlin/dev/ledgerforge/wallet/core/data/OfflineFirstWalletRepository.kt"
 DB = ":core:database:testDebugUnitTest"
 DATA = ":core:data:testDebugUnitTest"
+SEND = ":feature:send:testDebugUnitTest"
+DOMAIN = ":core:domain:test"
 
 MUTATIONS = [
     ("A new idempotency key on every attempt", SYNC,
@@ -50,16 +54,30 @@ MUTATIONS = [
     ("Retrying under the refused key", REPO,
      "newKey = UUID.randomUUID().toString()",
      "newKey = failedId", [DATA]),
-    ("Removing the double-tap guard", SEND,
-     "if (form.value.isSubmitting) return\n",
-     "\n", [":feature:send:testDebugUnitTest"]),
+    ("Confirming again while the first confirm is queuing", REDUCER,
+     "SendEvent.Confirm -> if (step is SendStep.Reviewing) confirm(model, step.draft) else Next(model)",
+     "SendEvent.Confirm -> if (step is SendStep.Reviewing) confirm(model, step.draft) "
+     "else if (step is SendStep.Queuing) queue(model, step.draft) else Next(model)", [SEND]),
+    ("Never asking for a fingerprint", DRAFT,
+     "get() = StepUpPolicy.requiresAuthentication(amount)",
+     "get() = false", [SEND]),
+    ("Queueing when the fingerprint prompt is cancelled", REDUCER,
+     "AuthResult.Cancelled -> Next(model.copy(step = SendStep.Reviewing(draft)))",
+     "AuthResult.Cancelled -> queue(model, draft)", [SEND]),
+    ("Asking only above 100, not from 100", POLICY,
+     "amount.minor >= threshold(amount.currency)",
+     "amount.minor > threshold(amount.currency)", [DOMAIN, SEND]),
+    ("A threshold that assumes two decimal places", POLICY,
+     "(1..currency.exponent).fold(THRESHOLD_MAJOR_UNITS) { minor, _ -> minor * 10 }",
+     "THRESHOLD_MAJOR_UNITS * 100", [DOMAIN, SEND]),
 ]
 
 RESULT_DIRS = {
     DATA: "core/data/build/test-results/testDebugUnitTest",
     ":core:network:test": "core/network/build/test-results/test",
     DB: "core/database/build/test-results/testDebugUnitTest",
-    ":feature:send:testDebugUnitTest": "feature/send/build/test-results/testDebugUnitTest",
+    SEND: "feature/send/build/test-results/testDebugUnitTest",
+    DOMAIN: "core/domain/build/test-results/test",
 }
 
 def failures(tasks):
