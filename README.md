@@ -4,9 +4,9 @@ An offline-first Android wallet built on [Ledger Forge](https://github.com/gunna
 Turn on airplane mode, send money, kill the app and go back online: the transfer settles
 exactly once, and Ledger Forge's statement proves it.
 
-> **Status:** the payment path works end to end against the real server, refused transfers can be
-> retried or dismissed, and the screens use design system v1. The review step, biometric step-up
-> and a demo GIF come next.
+> **Status:** the payment path works end to end against the real server. Every transfer goes
+> through a review step, from 100 in its own currency it needs a fingerprint, and refused transfers
+> can be retried or dismissed. Live balance, an FX card and a demo GIF come next.
 > [What's been verified, and what hasn't](docs/verification.md).
 
 > **Demo only:** synthetic money and test accounts against a local Ledger Forge. No real payments, cards or bank data.
@@ -67,8 +67,12 @@ The prompt is there because of Android 17: `10.0.2.2`, the emulator's route to y
 private address, and apps targeting API 37 need `ACCESS_LOCAL_NETWORK` to reach one. Without it,
 sockets just time out with no error saying why. Only debug builds ask for it.
 
-[`scripts/verify_exactly_once.sh`](scripts/verify_exactly_once.sh) runs this and two harder cases
-for you, including a response lost after the ledger commits, and checks the results in the database.
+From 100 in the wallet's currency, the app asks for a fingerprint before it queues anything. On
+the emulator, enroll one in Settings, then touch the sensor with `adb -e emu finger touch 1`.
+
+[`scripts/verify_exactly_once.sh`](scripts/verify_exactly_once.sh) runs this and four harder cases
+for you, including a response lost after the ledger commits and a fingerprint-gated transfer, and
+checks the results in the database.
 
 ## Modules
 
