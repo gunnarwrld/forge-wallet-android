@@ -5,5 +5,5 @@
     <string name="activity_retry">Retry</string>
     <string name="activity_dismiss">Dismiss</string>
     <string name="activity_retry_queued">Queued again. It goes out as soon as you\'re online.</string>
-    <string name="activity_retry_needs_funds">Not enough available to send it again.</string>
+    <string name="activity_retry_needs_funds">Not enough available to send it again. Refreshing the balance in case money has arrived.</string>
 </resources>

@@ -1,12 +1,7 @@
 package dev.ledgerforge.wallet.feature.send
 
 import dev.ledgerforge.wallet.core.domain.model.ActivityStatus
-import dev.ledgerforge.wallet.core.domain.model.TransferProblem
-import dev.ledgerforge.wallet.core.domain.model.checkTransfer
 import dev.ledgerforge.wallet.core.domain.usecase.SendResult
-import dev.ledgerforge.wallet.core.money.MoneyParseError
-import dev.ledgerforge.wallet.core.money.MoneyParseResult
-import dev.ledgerforge.wallet.core.money.MoneyParser
 
 /**
  * The send flow as a pure function: same model and event in, same model and effect out. Each event
@@ -20,7 +15,7 @@ object SendReducer {
     ): Next {
         val step = model.step
         return when (event) {
-            is SendEvent.WalletsChanged -> Next(model.copy(wallets = event.wallets))
+            is SendEvent.WalletsChanged -> Next(model.copy(wallets = event.wallets).withFundsRechecked())
             is SendEvent.SelectSource -> model.editForm { copy(sourceId = event.id, error = null) }
             is SendEvent.SelectDestination -> model.editForm { copy(destinationId = event.id, error = null) }
             is SendEvent.EditAmount -> model.editForm { copy(amountText = event.text, error = null) }
@@ -41,22 +36,30 @@ object SendReducer {
     private fun review(
         model: SendModel,
         form: SendStep.Editing,
-    ): Next {
-        val source = model.source
-        val destination = model.destination
-        if (source == null || destination == null) return Next(model)
-        val error =
-            when (val parsed = MoneyParser.parse(form.amountText, source.availableBalance.currency)) {
-                is MoneyParseResult.Failure -> {
-                    parsed.error.toSendError()
-                }
-
-                is MoneyParseResult.Success -> {
-                    checkTransfer(source, destination, parsed.money)?.toSendError()
-                        ?: return Next(model.copy(step = SendStep.Reviewing(TransferDraft(source, destination, parsed.money))))
-                }
+    ): Next =
+        when (val checked = model.check(form)) {
+            null -> {
+                Next(model)
             }
-        return Next(model.copy(step = form.copy(error = error)))
+
+            is FormCheck.Ready -> {
+                Next(model.copy(step = SendStep.Reviewing(checked.draft)))
+            }
+
+            is FormCheck.Refused -> {
+                Next(
+                    model.copy(step = form.copy(error = checked.error)),
+                    // Funds are checked against the balance last pulled, and money may have arrived since.
+                    SendEffect.RefreshBalances.takeIf { checked.error == SendError.InsufficientFunds },
+                )
+            }
+        }
+
+    /** Once fresh balances cover the amount, a funds error goes. Moving on to review still takes a tap. */
+    private fun SendModel.withFundsRechecked(): SendModel {
+        val form = step as? SendStep.Editing
+        if (form?.error != SendError.InsufficientFunds) return this
+        return if (check(form) is FormCheck.Ready) copy(step = form.copy(error = null)) else this
     }
 
     private fun confirm(
@@ -109,20 +112,4 @@ object SendReducer {
         }
 
     private fun TransferDraft.toForm(error: SendError? = null) = SendStep.Editing(source.id, destination.id, amount.toPlainString(), error)
-
-    private fun MoneyParseError.toSendError(): SendError =
-        when (this) {
-            MoneyParseError.Empty -> SendError.AmountEmpty
-            MoneyParseError.InvalidCharacter, MoneyParseError.TooManyDecimalSeparators -> SendError.AmountInvalid
-            MoneyParseError.TooManyFractionDigits -> SendError.TooManyDecimals
-            MoneyParseError.Overflow -> SendError.AmountTooLarge
-        }
-
-    private fun TransferProblem.toSendError(): SendError =
-        when (this) {
-            TransferProblem.AmountNotPositive -> SendError.AmountNotPositive
-            TransferProblem.SameWallet -> SendError.SameWallet
-            TransferProblem.CurrencyMismatch -> SendError.CurrencyMismatch
-            TransferProblem.InsufficientFunds -> SendError.InsufficientFunds
-        }
 }

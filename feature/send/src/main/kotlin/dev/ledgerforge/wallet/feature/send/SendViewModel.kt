@@ -60,7 +60,7 @@ class SendViewModel
                 }
 
                 SendEffect.RefreshBalances -> {
-                    Unit
+                    viewModelScope.launch { sync.syncNow() }
                 }
 
                 is SendEffect.Observe -> {

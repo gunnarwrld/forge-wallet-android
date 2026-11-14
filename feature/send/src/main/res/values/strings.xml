@@ -30,7 +30,7 @@
     <string name="send_error_decimals">Too many decimals for this currency.</string>
     <string name="send_error_too_large">That amount is too large.</string>
     <string name="send_error_not_positive">Enter an amount above zero.</string>
-    <string name="send_error_funds">Not enough available in this wallet.</string>
+    <string name="send_error_funds">Not enough available in this wallet. Refreshing the balance in case money has arrived.</string>
     <string name="send_error_same_wallet">Choose two different wallets.</string>
     <string name="send_error_currency">Both wallets need to use the same currency.</string>
 </resources>
