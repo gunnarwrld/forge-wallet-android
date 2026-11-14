@@ -5,7 +5,9 @@
 #   scripts/verify_exactly_once.sh /path/to/ledger-api
 #
 # It starts Ledger Forge with docker compose and leaves it running. Stop it, and delete its test
-# data, with `docker compose down -v`. It replaces the installed app and its data.
+# data, with `docker compose down -v`. It replaces the installed app and its data. If the emulator
+# has no fingerprint enrolled, it sets the screen-lock PIN 1111 and enrolls one, for the step-up
+# scenario. Remove both with `adb shell locksettings clear --old 1111`.
 set -euo pipefail
 
 LEDGER_DIR="$(cd "${1:?usage: $0 /path/to/ledger-api}" && pwd)"
@@ -53,14 +55,18 @@ open_app() {
     "$UI" wait "Activity" 30
 }
 
-# Sends $1 from Alice to Bob, then waits for the status it should show: Pending unless $2 says otherwise.
+# Sends $1 from Alice to Bob through the review step, then waits on Home for the status it
+# should show: Pending unless $2 says otherwise.
 send() {
     "$UI" tap "Send money"
     "$UI" wait "Amount" 10
     "$UI" field
     "$ADB" shell input text "$1"
-    sleep 1
+    "$ADB" shell input keyevent ENTER
+    "$UI" wait "You're sending" 10
     "$UI" tap "Send"
+    "$UI" wait "Done" 30
+    "$UI" tap "Done"
     "$UI" wait "${2:-Pending}" 30
 }
 
@@ -75,11 +81,41 @@ ledger_transfer() {
         -d "{\"sourceAccountId\":\"$1\",\"destinationAccountId\":\"$2\",\"amountMinor\":$3,\"currencyCode\":\"SEK\"}"
 }
 
+fingerprints() { "$ADB" shell dumpsys fingerprint | grep -o '"count":[0-9]*' | head -1 | cut -d: -f2; }
+
+# Enrolls one emulator fingerprint. The labels are the Pixel image's; other images may differ.
+enroll_fingerprint() {
+    [ "$(fingerprints)" -gt 0 ] && return
+    "$ADB" shell locksettings set-pin 1111 >/dev/null
+    "$ADB" shell am start -a android.settings.FINGERPRINT_ENROLL >/dev/null
+    "$UI" wait "PIN" 15
+    "$ADB" shell input text 1111
+    "$ADB" shell input keyevent ENTER
+    "$UI" wait "MORE" 15
+    "$UI" tap "MORE"
+    "$UI" wait "I AGREE" 10
+    "$UI" tap "I AGREE"
+    for _ in 1 2 3 4 5 6 7 8; do
+        [ "$(fingerprints)" -gt 0 ] && break
+        touch_sensor
+    done
+    "$ADB" shell input keyevent HOME
+}
+
+touch_sensor() {
+    "$ADB" -e emu finger touch 1 >/dev/null
+    sleep 1
+    "$ADB" -e emu finger remove 1 >/dev/null 2>&1 || true
+    sleep 1
+}
+
 echo "== Setup"
 "$ADB" wait-for-device
 "$ADB" shell 'until [ "$(getprop sys.boot_completed)" = "1" ]; do sleep 1; done'
 "$ADB" shell cmd connectivity airplane-mode disable
 compose up -d --build --wait >/dev/null 2>&1
+enroll_fingerprint
+expect "a fingerprint is enrolled" "1" "$(fingerprints)"
 "$ADB" uninstall "$APP" >/dev/null 2>&1 || true
 (cd "$REPO" && ./gradlew assembleDebug --console=plain -q)
 "$ADB" install -g "$APK" >/dev/null
@@ -145,7 +181,31 @@ expect "balances moved once" "97850 27150" "$(balance "$ALICE") $(balance "$BOB"
 "$ADB" shell input keyevent BACK
 "$UI" wait "Send money" 10
 
-echo "== 4. Committed, response lost, then process death"
+echo "== 4. A large transfer needs a fingerprint before anything is queued"
+before="$(transfers)"
+"$UI" tap "Send money"
+"$UI" wait "Amount" 10
+"$UI" field
+"$ADB" shell input text 150
+"$ADB" shell input keyevent ENTER
+"$UI" wait "fingerprint" 10
+"$UI" tap "Send"
+sleep 3
+expect "the prompt is up and nothing is queued" "$before" "$(transfers)"
+"$ADB" shell input keyevent BACK
+"$UI" wait "You're sending" 10
+sleep 3
+expect "cancelling the prompt queues nothing" "$before" "$(transfers)"
+"$UI" tap "Send"
+sleep 3
+touch_sensor
+"$UI" wait "Done" 30
+"$UI" tap "Done"
+wait_for_transfer_after 60 "$before" >/dev/null
+expect "the confirmed transfer posted exactly once" "$((before + 1))" "$(transfers)"
+expect "balances moved once" "82850 42150" "$(balance "$ALICE") $(balance "$BOB")"
+
+echo "== 5. Committed, response lost, then process death"
 (cd "$REPO" && ./gradlew assembleDebug -PledgerBaseUrl=http://10.0.2.2:8081/ --console=plain -q)
 python3 "$REPO/scripts/lossy_proxy.py" "$ATTEMPTS_LOG" &
 PROXY_PID=$!
@@ -165,7 +225,7 @@ sleep 2
 open_app
 "$UI" gone "Pending" 120
 expect "still exactly one transfer" "$((before + 1))" "$(transfers)"
-expect "balances moved once" "97150 27850" "$(balance "$ALICE") $(balance "$BOB")"
+expect "balances moved once" "82150 42850" "$(balance "$ALICE") $(balance "$BOB")"
 expect "the debit shows once after the replay" "1" "$("$UI" debits 7.00)"
 python3 - "$ATTEMPTS_LOG" <<'PY'
 import json
