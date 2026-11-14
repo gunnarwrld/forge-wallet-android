@@ -26,3 +26,9 @@ data class ActivityRow(
         const val POSTED = "POSTED"
     }
 }
+
+/** One outbox row's progress, for following a single transfer. */
+data class TransferStatusRow(
+    val status: OutboxStatus,
+    @ColumnInfo(name = "failure_http_status") val failureHttpStatus: Int?,
+)

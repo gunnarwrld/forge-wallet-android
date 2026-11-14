@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface OutboxDao {
@@ -74,6 +75,8 @@ interface OutboxDao {
 
     @Query("SELECT * FROM outbox WHERE idempotency_key = :key")
     suspend fun getByKey(key: String): OutboxEntity?
+
+    fun observeStatus(key: String): Flow<TransferStatusRow?> = TODO()
 
     /**
      * Queues a failed row's request again as a new row under [newKey], and dismisses the failed

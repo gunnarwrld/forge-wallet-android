@@ -2,6 +2,7 @@ package dev.ledgerforge.wallet.core.testing
 
 import dev.ledgerforge.wallet.core.domain.model.AccountId
 import dev.ledgerforge.wallet.core.domain.model.ActivityItem
+import dev.ledgerforge.wallet.core.domain.model.ActivityStatus
 import dev.ledgerforge.wallet.core.domain.model.QueueResult
 import dev.ledgerforge.wallet.core.domain.model.RetryResult
 import dev.ledgerforge.wallet.core.domain.model.SyncRequester
@@ -22,7 +23,12 @@ class FakeWalletRepository : WalletRepository {
     val wallets = MutableStateFlow<List<Wallet>>(emptyList())
     val activity = MutableStateFlow<List<ActivityItem>>(emptyList())
     val queued = mutableListOf<QueuedTransfer>()
-    var nextQueueResult = QueueResult.Queued
+    /** What the next queueTransfer returns. Null queues it as "transfer-N", counting from 1. */
+    var nextQueueResult: QueueResult? = null
+
+    /** What observeTransfer emits, for whichever id is asked about. */
+    val transferStatus = MutableStateFlow<ActivityStatus?>(ActivityStatus.Pending)
+    val observed = mutableListOf<String>()
 
     /** Holds [queueTransfer] open until completed, to test what happens in the meantime. */
     var queueGate: CompletableDeferred<Unit>? = null
@@ -50,8 +56,14 @@ class FakeWalletRepository : WalletRepository {
         amount: Money,
     ): QueueResult {
         queueGate?.await()
-        if (nextQueueResult == QueueResult.Queued) queued += QueuedTransfer(source, destination, amount)
-        return nextQueueResult
+        nextQueueResult?.let { return it }
+        queued += QueuedTransfer(source, destination, amount)
+        return QueueResult.Queued("transfer-${queued.size}")
+    }
+
+    override fun observeTransfer(id: String): Flow<ActivityStatus?> {
+        observed += id
+        return transferStatus
     }
 
     override suspend fun retryTransfer(failedId: String): RetryResult {

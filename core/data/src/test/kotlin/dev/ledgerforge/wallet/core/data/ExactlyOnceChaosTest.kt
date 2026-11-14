@@ -12,6 +12,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.random.Random
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 /**
@@ -43,7 +44,7 @@ class ExactlyOnceChaosTest {
             repeat(sends) {
                 val (source, destination) = wallets.shuffled(random).take(2)
                 val amount = random.nextLong(1, 500)
-                assertEquals(QueueResult.Queued, harness.repository.queueTransfer(source, destination, Money(amount, sek)))
+                assertIs<QueueResult.Queued>(harness.repository.queueTransfer(source, destination, Money(amount, sek)))
                 queuedBySource.getValue(source) += amount
 
                 val action = random.nextInt(6)

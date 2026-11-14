@@ -18,6 +18,7 @@ import org.junit.runner.RunWith
 import java.time.Instant
 import java.util.UUID
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -35,7 +36,7 @@ class OfflineFirstWalletRepositoryTest {
             val alice = harness.addWallet("alice", 1_000)
             val bob = harness.addWallet("bob", 0)
 
-            assertEquals(QueueResult.Queued, harness.repository.queueTransfer(alice, bob, Money(400, sek)))
+            assertIs<QueueResult.Queued>(harness.repository.queueTransfer(alice, bob, Money(400, sek)))
 
             assertEquals(emptyList(), harness.ledger.requestLog)
             val wallet = harness.wallet(alice)
@@ -205,6 +206,32 @@ class OfflineFirstWalletRepositoryTest {
             )
             assertEquals(Money(1_000, sek), harness.wallet(alice).availableBalance)
             assertEquals(emptyList(), harness.ledger.transfers)
+        }
+
+    @Test
+    fun `a queued transfer can be followed by its id until it posts`() =
+        runBlocking {
+            val alice = harness.addWallet("alice", 1_000)
+            val bob = harness.addWallet("bob", 0)
+            val queued = harness.repository.queueTransfer(alice, bob, Money(400, sek))
+            assertIs<QueueResult.Queued>(queued)
+
+            assertEquals(ActivityStatus.Pending, harness.repository.observeTransfer(queued.id).first())
+            harness.newSynchronizer().sync()
+            assertEquals(ActivityStatus.Posted, harness.repository.observeTransfer(queued.id).first())
+        }
+
+    @Test
+    fun `a refused transfer reports why, and an unknown id reports nothing`() =
+        runBlocking {
+            val alice = harness.addWallet("alice", 1_000)
+            val queued = harness.repository.queueTransfer(alice, AccountId("ghost"), Money(400, sek))
+            assertIs<QueueResult.Queued>(queued)
+
+            harness.newSynchronizer().sync()
+
+            assertEquals(ActivityStatus.Failed(TransferFailure.AccountNotFound), harness.repository.observeTransfer(queued.id).first())
+            assertEquals(null, harness.repository.observeTransfer("unknown").first())
         }
 
     private fun row(

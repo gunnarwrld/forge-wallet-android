@@ -44,6 +44,8 @@ class OfflineFirstWalletRepository
 
         override fun observeActivity(): Flow<List<ActivityItem>> = activity.observe().map { rows -> rows.map(ActivityRow::toActivityItem) }
 
+        override fun observeTransfer(id: String): Flow<ActivityStatus?> = TODO()
+
         override suspend fun queueTransfer(
             source: AccountId,
             destination: AccountId,
@@ -59,7 +61,7 @@ class OfflineFirstWalletRepository
                     currencyCode = amount.currency.code,
                     createdAtEpochMs = clock.millis(),
                 )
-            return if (outbox.enqueueIfFunded(row)) QueueResult.Queued else QueueResult.InsufficientFunds
+            return if (outbox.enqueueIfFunded(row)) QueueResult.Queued(row.idempotencyKey) else QueueResult.InsufficientFunds
         }
 
         override suspend fun retryTransfer(failedId: String): RetryResult =

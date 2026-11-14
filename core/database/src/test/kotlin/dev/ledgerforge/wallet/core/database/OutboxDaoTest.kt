@@ -2,6 +2,8 @@ package dev.ledgerforge.wallet.core.database
 
 import android.database.sqlite.SQLiteConstraintException
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import app.cash.turbine.test
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -231,5 +233,32 @@ class OutboxDaoTest {
 
             assertEquals(OutboxStatus.DISMISSED, outbox.getByKey("failed")?.status)
             assertEquals(OutboxStatus.PENDING, outbox.getByKey("pending")?.status)
+        }
+
+    @Test
+    fun `a transfer's progress can be followed by its key`() =
+        runTest {
+            outbox.enqueueIfFunded(transfer("k1"))
+
+            outbox.observeStatus("k1").test {
+                assertEquals(OutboxStatus.PENDING, awaitItem()?.status)
+
+                outbox.markSettled(outbox.getByKey("k1")!!.seq, "transfer-1")
+                assertEquals(OutboxStatus.SETTLED, awaitItem()?.status)
+
+                cancelAndIgnoreRemainingEvents()
+            }
+            assertNull(outbox.observeStatus("missing").first())
+        }
+
+    @Test
+    fun `a refusal is followed with its status code`() =
+        runTest {
+            failedRow()
+
+            val row = outbox.observeStatus("failed").first()
+
+            assertEquals(OutboxStatus.FAILED, row?.status)
+            assertEquals(404, row?.failureHttpStatus)
         }
 }

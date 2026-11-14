@@ -17,6 +17,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
@@ -43,7 +44,7 @@ class WalletSynchronizerTest {
         minor: Long,
         from: AccountId = alice,
         to: AccountId = bob,
-    ) = assertEquals(QueueResult.Queued, harness.repository.queueTransfer(from, to, Money(minor, sek)))
+    ) = assertIs<QueueResult.Queued>(harness.repository.queueTransfer(from, to, Money(minor, sek)))
 
     private fun faults(vararg sequence: Fault?) {
         val remaining = ArrayDeque(sequence.toList())

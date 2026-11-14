@@ -8,6 +8,9 @@ interface WalletRepository {
 
     fun observeActivity(): Flow<List<ActivityItem>>
 
+    /** One queued transfer's status, by the id [queueTransfer] returned. Null once it's dismissed or unknown. */
+    fun observeTransfer(id: String): Flow<ActivityStatus?>
+
     /** Queues a transfer on the device. When this returns [QueueResult.Queued], the intent is durable. */
     suspend fun queueTransfer(
         source: AccountId,
@@ -28,9 +31,13 @@ interface WalletRepository {
     suspend fun createDemoWallets(): Boolean
 }
 
-enum class QueueResult {
-    Queued,
-    InsufficientFunds,
+sealed interface QueueResult {
+    /** Durable on the device. [id] follows the transfer through the outbox. */
+    data class Queued(
+        val id: String,
+    ) : QueueResult
+
+    data object InsufficientFunds : QueueResult
 }
 
 enum class RetryResult {
