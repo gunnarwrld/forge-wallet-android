@@ -4,6 +4,18 @@ An offline-first Android wallet built on [Ledger Forge](https://github.com/gunna
 Turn on airplane mode, send money, kill the app and go back online: the transfer settles
 exactly once, and Ledger Forge's statement proves it.
 
+<p align="center">
+  <img src="docs/img/hero.png" alt="Three phone screens. In airplane mode, Alice sends SEK 12.50 to Bob. Back on the home screen, still offline, Alice shows SEK 987.50 with SEK 12.50 pending and the transfer is marked Pending. After the network returns, the transfer has settled: Alice SEK 987.50, Bob SEK 262.50" width="820" />
+</p>
+
+<p align="center">
+  <a href="https://github.com/gunnarwrld/forge-wallet-android/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/gunnarwrld/forge-wallet-android/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-blue"></a>
+</p>
+
+<sub>Debug build on an Android 16 emulator against a local Ledger Forge: send while offline, pending, then settled
+after the network came back with the app killed in between. Ledger Forge recorded one transfer.</sub>
+
 > **Status:** the payment path works end to end against the real server, refused transfers can be
 > retried or dismissed, and the screens use design system v1. The review step, biometric step-up
 > and a demo GIF come next.
