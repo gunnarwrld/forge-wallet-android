@@ -15,11 +15,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
@@ -63,60 +65,119 @@ private fun SendContent(
         modifier = modifier.fillMaxSize(),
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.send_title)) },
+                title = {
+                    val title = if (state.step == SendStep.Review) R.string.send_review_title else R.string.send_title
+                    Text(stringResource(title))
+                },
                 navigationIcon = {
-                    IconButton(onClick = onCancel) {
+                    val onBack = if (state.step == SendStep.Review) ({ onIntent(SendIntent.BackToEdit) }) else onCancel
+                    IconButton(onClick = onBack, enabled = !state.isSubmitting) {
                         Icon(ForgeIcons.Back, contentDescription = stringResource(R.string.send_back))
                     }
                 },
             )
         },
     ) { innerPadding ->
-        Column(
-            modifier = Modifier.fillMaxSize().padding(innerPadding).padding(spacing.md),
-            verticalArrangement = Arrangement.spacedBy(spacing.md),
-        ) {
-            WalletPicker(
-                label = stringResource(R.string.send_from),
-                wallets = state.wallets,
-                selected = state.source,
-                onSelect = { onIntent(SendIntent.SelectSource(it)) },
-            )
-            state.source?.let { source ->
-                Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
-                    Text(stringResource(R.string.send_available), style = MaterialTheme.typography.bodyMedium)
-                    AmountText(source.availableBalance, style = MaterialTheme.typography.bodyMedium)
-                }
-            }
-            WalletPicker(
-                label = stringResource(R.string.send_to),
-                wallets = state.wallets,
-                selected = state.destination,
-                onSelect = { onIntent(SendIntent.SelectDestination(it)) },
-            )
-            OutlinedTextField(
-                value = state.amountText,
-                onValueChange = { onIntent(SendIntent.EditAmount(it)) },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text(stringResource(R.string.send_amount)) },
-                suffix = { state.source?.let { Text(it.availableBalance.currency.code) } },
-                isError = state.error != null,
-                supportingText = { state.error?.let { Text(stringResource(it.message())) } },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-            )
-            PrimaryButton(
-                text = stringResource(R.string.send_submit),
-                onClick = { onIntent(SendIntent.Submit) },
-                enabled = state.source != null && state.destination != null,
-                loading = state.isSubmitting,
-            )
-            Text(
-                text = stringResource(R.string.send_works_offline),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+        val contentModifier = Modifier.fillMaxSize().padding(innerPadding).padding(spacing.md)
+        when (state.step) {
+            SendStep.Edit -> EditContent(state, onIntent, contentModifier)
+            SendStep.Review -> ReviewContent(state, onIntent, contentModifier)
         }
+    }
+}
+
+@Composable
+private fun EditContent(
+    state: SendUiState,
+    onIntent: (SendIntent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = ForgeTheme.spacing
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+        WalletPicker(
+            label = stringResource(R.string.send_from),
+            wallets = state.wallets,
+            selected = state.source,
+            onSelect = { onIntent(SendIntent.SelectSource(it)) },
+        )
+        state.source?.let { source ->
+            Row(horizontalArrangement = Arrangement.spacedBy(spacing.xs)) {
+                Text(stringResource(R.string.send_available), style = MaterialTheme.typography.bodyMedium)
+                AmountText(source.availableBalance, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        WalletPicker(
+            label = stringResource(R.string.send_to),
+            wallets = state.wallets,
+            selected = state.destination,
+            onSelect = { onIntent(SendIntent.SelectDestination(it)) },
+        )
+        OutlinedTextField(
+            value = state.amountText,
+            onValueChange = { onIntent(SendIntent.EditAmount(it)) },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text(stringResource(R.string.send_amount)) },
+            suffix = { state.source?.let { Text(it.availableBalance.currency.code) } },
+            isError = state.error != null,
+            supportingText = { state.error?.let { Text(stringResource(it.message())) } },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        )
+        PrimaryButton(
+            text = stringResource(R.string.send_review),
+            onClick = { onIntent(SendIntent.Review) },
+            enabled = state.source != null && state.destination != null,
+        )
+        Text(
+            text = stringResource(R.string.send_works_offline),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ReviewContent(
+    state: SendUiState,
+    onIntent: (SendIntent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val spacing = ForgeTheme.spacing
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(spacing.md)) {
+        ReviewRow(stringResource(R.string.send_from)) { Text(state.source?.name.orEmpty()) }
+        ReviewRow(stringResource(R.string.send_to)) { Text(state.destination?.name.orEmpty()) }
+        state.reviewAmount?.let { amount ->
+            ReviewRow(stringResource(R.string.send_amount)) {
+                AmountText(amount, style = MaterialTheme.typography.titleLarge)
+            }
+        }
+        PrimaryButton(
+            text = stringResource(R.string.send_confirm),
+            onClick = { onIntent(SendIntent.Confirm) },
+            loading = state.isSubmitting,
+        )
+        TextButton(
+            onClick = { onIntent(SendIntent.BackToEdit) },
+            enabled = !state.isSubmitting,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(stringResource(R.string.send_edit))
+        }
+    }
+}
+
+@Composable
+private fun ReviewRow(
+    label: String,
+    value: @Composable () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.titleSmall)
+        value()
     }
 }
 
@@ -163,6 +224,29 @@ private fun SendContentPreview() {
     ForgeTheme {
         SendContent(
             state = SendUiState(listOf(alice, bob), alice, bob, amountText = "12.50"),
+            onIntent = {},
+            onCancel = {},
+        )
+    }
+}
+
+@Preview
+@Composable
+private fun SendReviewPreview() {
+    val sek = CurrencyCode.of("SEK")
+    val alice = Wallet(AccountId("alice"), "Alice", Money(100_000, sek), Money(98_750, sek))
+    val bob = Wallet(AccountId("bob"), "Bob", Money(25_000, sek), Money(25_000, sek))
+    ForgeTheme {
+        SendContent(
+            state =
+                SendUiState(
+                    wallets = listOf(alice, bob),
+                    source = alice,
+                    destination = bob,
+                    amountText = "12.50",
+                    step = SendStep.Review,
+                    reviewAmount = Money(1_250, sek),
+                ),
             onIntent = {},
             onCancel = {},
         )

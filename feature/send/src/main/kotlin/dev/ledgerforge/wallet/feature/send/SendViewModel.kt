@@ -8,9 +8,7 @@ import dev.ledgerforge.wallet.core.domain.model.Wallet
 import dev.ledgerforge.wallet.core.domain.model.WalletRepository
 import dev.ledgerforge.wallet.core.domain.usecase.SendMoney
 import dev.ledgerforge.wallet.core.domain.usecase.SendResult
-import dev.ledgerforge.wallet.core.money.MoneyParseError
-import dev.ledgerforge.wallet.core.money.MoneyParseResult
-import dev.ledgerforge.wallet.core.money.MoneyParser
+import dev.ledgerforge.wallet.core.money.Money
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,6 +27,9 @@ data class SendUiState(
     val source: Wallet? = null,
     val destination: Wallet? = null,
     val amountText: String = "",
+    val step: SendStep = SendStep.Edit,
+    /** The exact amount to confirm; set only on the review step. */
+    val reviewAmount: Money? = null,
     val error: SendError? = null,
     val isSubmitting: Boolean = false,
 )
@@ -57,7 +58,14 @@ sealed interface SendIntent {
         val text: String,
     ) : SendIntent
 
-    data object Submit : SendIntent
+    /** Validate the form and show the review step. Nothing is queued yet. */
+    data object Review : SendIntent
+
+    /** Leave the review step to change the form. */
+    data object BackToEdit : SendIntent
+
+    /** Queue exactly what the review step shows. */
+    data object Confirm : SendIntent
 }
 
 sealed interface SendEffect {
@@ -65,17 +73,9 @@ sealed interface SendEffect {
     data object Queued : SendEffect
 }
 
-private data class SendForm(
-    val sourceId: AccountId? = null,
-    val destinationId: AccountId? = null,
-    val amountText: String = "",
-    val error: SendError? = null,
-    val isSubmitting: Boolean = false,
-)
-
 /**
- * The slice's minimal send flow: edit, then queue. The review step, biometric step-up and the
- * full state machine come with the send feature in week 2.
+ * Send flow: edit, review, confirm. Every state change goes through [reduce]; this class only
+ * turns intents into actions and runs the one side effect, queueing the transfer.
  */
 @HiltViewModel
 class SendViewModel
@@ -95,45 +95,52 @@ class SendViewModel
 
         fun onIntent(intent: SendIntent) {
             when (intent) {
-                is SendIntent.SelectSource -> form.update { it.copy(sourceId = intent.id, error = null) }
-                is SendIntent.SelectDestination -> form.update { it.copy(destinationId = intent.id, error = null) }
-                is SendIntent.EditAmount -> form.update { it.copy(amountText = intent.text, error = null) }
-                SendIntent.Submit -> submit()
+                is SendIntent.SelectSource -> dispatch(SendAction.SourceSelected(intent.id))
+                is SendIntent.SelectDestination -> dispatch(SendAction.DestinationSelected(intent.id))
+                is SendIntent.EditAmount -> dispatch(SendAction.AmountEdited(intent.text))
+                SendIntent.Review -> review()
+                SendIntent.BackToEdit -> dispatch(SendAction.BackToEdit)
+                SendIntent.Confirm -> confirm()
             }
         }
 
-        private fun submit() {
-            // Claimed before anything suspends: a second tap would be a second key, and a real
-            // second payment. It stays claimed after success, because the screen is leaving.
-            if (form.value.isSubmitting) return
-            form.update { it.copy(isSubmitting = true, error = null) }
+        private fun dispatch(action: SendAction) {
+            form.update { reduce(it, action) }
+        }
+
+        private fun review() {
             viewModelScope.launch {
                 val current = toUiState(repository.observeWallets().first(), form.value)
-                val source = current.source
-                val destination = current.destination
-                if (source == null || destination == null) {
-                    form.update { it.copy(isSubmitting = false) }
-                    return@launch
-                }
-                val error = queue(source, destination, current.amountText)
-                if (error == null) {
-                    effectChannel.send(SendEffect.Queued)
-                } else {
-                    form.update { it.copy(isSubmitting = false, error = error) }
-                }
+                val source = current.source ?: return@launch
+                val destination = current.destination ?: return@launch
+                dispatch(reviewAction(source, destination, current.amountText))
             }
         }
 
-        /** Returns null once the transfer is safely queued. */
-        private suspend fun queue(
-            source: Wallet,
-            destination: Wallet,
-            amountText: String,
-        ): SendError? =
-            when (val parsed = MoneyParser.parse(amountText, source.availableBalance.currency)) {
-                is MoneyParseResult.Failure -> parsed.error.toSendError()
-                is MoneyParseResult.Success -> sendMoney(source, destination, parsed.money).toSendError()
+        private fun confirm() {
+            // Claimed before anything suspends: a second tap would be a second key, and a real
+            // second payment. The reducer refuses SubmitStarted unless reviewing and not already
+            // submitting, so an unchanged form means this tap was not accepted. It stays claimed
+            // after success, because the screen is leaving.
+            val before = form.value
+            val claimed = reduce(before, SendAction.SubmitStarted)
+            if (claimed == before || !form.compareAndSet(before, claimed)) return
+            val amount = checkNotNull(claimed.reviewAmount)
+            viewModelScope.launch {
+                val wallets = repository.observeWallets().first()
+                val source = wallets.firstOrNull { it.id == claimed.sourceId }
+                val destination = wallets.firstOrNull { it.id == claimed.destinationId }
+                if (source == null || destination == null) {
+                    // A pinned wallet vanished between review and confirm: send the user back.
+                    dispatch(SendAction.SubmitFailed(error = null))
+                    return@launch
+                }
+                when (val error = sendMoney(source, destination, amount).toSendError()) {
+                    null -> effectChannel.send(SendEffect.Queued)
+                    else -> dispatch(SendAction.SubmitFailed(error))
+                }
             }
+        }
 
         private fun toUiState(
             wallets: List<Wallet>,
@@ -141,20 +148,21 @@ class SendViewModel
         ): SendUiState {
             val source = wallets.firstOrNull { it.id == form.sourceId } ?: wallets.firstOrNull()
             val destination = wallets.firstOrNull { it.id == form.destinationId } ?: wallets.firstOrNull { it != source }
-            return SendUiState(wallets, source, destination, form.amountText, form.error, form.isSubmitting)
+            return SendUiState(
+                wallets = wallets,
+                source = source,
+                destination = destination,
+                amountText = form.amountText,
+                step = form.step,
+                reviewAmount = form.reviewAmount,
+                error = form.error,
+                isSubmitting = form.isSubmitting,
+            )
         }
 
         private companion object {
             const val STOP_TIMEOUT_MILLIS = 5_000L
         }
-    }
-
-private fun MoneyParseError.toSendError(): SendError =
-    when (this) {
-        MoneyParseError.Empty -> SendError.AmountEmpty
-        MoneyParseError.InvalidCharacter, MoneyParseError.TooManyDecimalSeparators -> SendError.AmountInvalid
-        MoneyParseError.TooManyFractionDigits -> SendError.TooManyDecimals
-        MoneyParseError.Overflow -> SendError.AmountTooLarge
     }
 
 private fun SendResult.toSendError(): SendError? =
