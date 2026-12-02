@@ -1,0 +1,110 @@
+package dev.ledgerforge.wallet.feature.send
+
+import dev.ledgerforge.wallet.core.domain.model.AccountId
+import dev.ledgerforge.wallet.core.domain.model.Wallet
+import dev.ledgerforge.wallet.core.money.CurrencyCode
+import dev.ledgerforge.wallet.core.money.Money
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertSame
+
+class SendReducerTest {
+    private val sek = CurrencyCode.of("SEK")
+    private val alice = AccountId("alice")
+    private val bob = AccountId("bob")
+    private val tenSek = Money(1_000, sek)
+
+    private val editing = SendForm(sourceId = alice, destinationId = bob, amountText = "10")
+    private val reviewing = reduce(editing, SendAction.ReviewOpened(alice, bob, tenSek))
+    private val submitting = reduce(reviewing, SendAction.SubmitStarted)
+
+    @Test
+    fun `opening the review pins the wallets and the exact amount`() {
+        val form = reduce(SendForm(amountText = "10"), SendAction.ReviewOpened(alice, bob, tenSek))
+
+        assertEquals(SendStep.Review, form.step)
+        assertEquals(alice, form.sourceId)
+        assertEquals(bob, form.destinationId)
+        assertEquals(tenSek, form.reviewAmount)
+        assertNull(form.error)
+    }
+
+    @Test
+    fun `the form cannot change while reviewing`() {
+        val actions =
+            listOf(
+                SendAction.SourceSelected(bob),
+                SendAction.DestinationSelected(alice),
+                SendAction.AmountEdited("99"),
+                SendAction.ReviewRefused(SendError.AmountEmpty),
+                SendAction.ReviewOpened(bob, alice, Money(1, sek)),
+            )
+        actions.forEach { assertSame(reviewing, reduce(reviewing, it), "for $it") }
+    }
+
+    @Test
+    fun `going back to edit keeps the form and drops the reviewed amount`() {
+        val form = reduce(reviewing, SendAction.BackToEdit)
+
+        assertEquals(SendStep.Edit, form.step)
+        assertEquals("10", form.amountText)
+        assertNull(form.reviewAmount)
+    }
+
+    @Test
+    fun `submitting is only accepted from the review step and only once`() {
+        assertSame(editing, reduce(editing, SendAction.SubmitStarted))
+        assertEquals(true, submitting.isSubmitting)
+        assertSame(submitting, reduce(submitting, SendAction.SubmitStarted))
+    }
+
+    @Test
+    fun `nothing but a failure changes the form while submitting`() {
+        val actions =
+            listOf(
+                SendAction.SourceSelected(bob),
+                SendAction.AmountEdited("99"),
+                SendAction.BackToEdit,
+                SendAction.ReviewOpened(bob, alice, Money(1, sek)),
+            )
+        actions.forEach { assertSame(submitting, reduce(submitting, it), "for $it") }
+    }
+
+    @Test
+    fun `a failed submit returns to editing with the error`() {
+        val form = reduce(submitting, SendAction.SubmitFailed(SendError.InsufficientFunds))
+
+        assertEquals(SendStep.Edit, form.step)
+        assertEquals(false, form.isSubmitting)
+        assertEquals(SendError.InsufficientFunds, form.error)
+        assertNull(form.reviewAmount)
+        assertEquals("10", form.amountText)
+    }
+
+    @Test
+    fun `editing clears an error`() {
+        val refused = reduce(editing, SendAction.ReviewRefused(SendError.AmountInvalid))
+        assertEquals(SendError.AmountInvalid, refused.error)
+
+        assertNull(reduce(refused, SendAction.AmountEdited("11")).error)
+    }
+
+    @Test
+    fun `review validation catches what can be checked locally`() {
+        val a = wallet("alice", sek)
+        val b = wallet("bob", sek)
+        val eur = wallet("eve", CurrencyCode.of("EUR"))
+
+        assertEquals(SendAction.ReviewOpened(a.id, b.id, Money(1_250, sek)), reviewAction(a, b, "12,50"))
+        assertEquals(SendAction.ReviewRefused(SendError.AmountEmpty), reviewAction(a, b, ""))
+        assertEquals(SendAction.ReviewRefused(SendError.AmountNotPositive), reviewAction(a, b, "0"))
+        assertEquals(SendAction.ReviewRefused(SendError.SameWallet), reviewAction(a, a, "1"))
+        assertEquals(SendAction.ReviewRefused(SendError.CurrencyMismatch), reviewAction(a, eur, "1"))
+    }
+
+    private fun wallet(
+        id: String,
+        currency: CurrencyCode,
+    ) = Wallet(AccountId(id), id, Money(100_000, currency), Money(100_000, currency))
+}

@@ -69,11 +69,17 @@ class SendViewModelTest {
         }
 
     @Test
-    fun `submitting parses the amount exactly and queues it`() =
+    fun `reviewing parses the amount exactly and confirming queues it`() =
         runTest {
             viewModel.effects.test {
                 viewModel.onIntent(SendIntent.EditAmount("12,50"))
-                viewModel.onIntent(SendIntent.Submit)
+                viewModel.onIntent(SendIntent.Review)
+                val review = currentState()
+                assertEquals(SendStep.Review, review.step)
+                assertEquals(Money(1_250, sek), review.reviewAmount)
+                assertTrue(repository.queued.isEmpty())
+
+                viewModel.onIntent(SendIntent.Confirm)
 
                 assertEquals(SendEffect.Queued, awaitItem())
                 assertEquals(listOf(QueuedTransfer(alice.id, bob.id, Money(1_250, sek))), repository.queued)
@@ -87,9 +93,10 @@ class SendViewModelTest {
             val gate = CompletableDeferred<Unit>()
             repository.queueGate = gate
             viewModel.onIntent(SendIntent.EditAmount("10"))
+            viewModel.onIntent(SendIntent.Review)
 
-            viewModel.onIntent(SendIntent.Submit)
-            viewModel.onIntent(SendIntent.Submit)
+            viewModel.onIntent(SendIntent.Confirm)
+            viewModel.onIntent(SendIntent.Confirm)
             gate.complete(Unit)
 
             assertEquals(1, repository.queued.size)
@@ -99,9 +106,10 @@ class SendViewModelTest {
     fun `tapping again after the transfer is queued does not queue another`() =
         runTest {
             viewModel.onIntent(SendIntent.EditAmount("10"))
+            viewModel.onIntent(SendIntent.Review)
 
-            viewModel.onIntent(SendIntent.Submit)
-            viewModel.onIntent(SendIntent.Submit)
+            viewModel.onIntent(SendIntent.Confirm)
+            viewModel.onIntent(SendIntent.Confirm)
 
             assertEquals(1, repository.queued.size)
         }
@@ -121,36 +129,75 @@ class SendViewModelTest {
                 awaitItem()
                 cases.forEach { (input, expected) ->
                     viewModel.onIntent(SendIntent.EditAmount(input))
-                    viewModel.onIntent(SendIntent.Submit)
+                    viewModel.onIntent(SendIntent.Review)
 
-                    assertEquals(expected, expectMostRecentItem().error, "for '$input'")
+                    val state = expectMostRecentItem()
+                    assertEquals(expected, state.error, "for '$input'")
+                    assertEquals(SendStep.Edit, state.step, "for '$input'")
                 }
             }
             assertEquals(emptyList(), repository.queued)
         }
 
     @Test
-    fun `refusals from the use case are errors the user can fix`() =
+    fun `rules it can check before review keep the user editing`() =
         runTest {
             viewModel.state.test {
                 awaitItem()
 
                 viewModel.onIntent(SendIntent.EditAmount("0"))
-                viewModel.onIntent(SendIntent.Submit)
+                viewModel.onIntent(SendIntent.Review)
                 assertEquals(SendError.AmountNotPositive, expectMostRecentItem().error)
 
                 viewModel.onIntent(SendIntent.EditAmount("10"))
                 viewModel.onIntent(SendIntent.SelectDestination(alice.id))
-                viewModel.onIntent(SendIntent.Submit)
-                assertEquals(SendError.SameWallet, expectMostRecentItem().error)
+                viewModel.onIntent(SendIntent.Review)
+                val state = expectMostRecentItem()
+                assertEquals(SendError.SameWallet, state.error)
+                assertEquals(SendStep.Edit, state.step)
+            }
+            assertEquals(emptyList(), repository.queued)
+        }
 
-                viewModel.onIntent(SendIntent.SelectDestination(bob.id))
+    @Test
+    fun `a refusal on confirm returns to editing with the error`() =
+        runTest {
+            viewModel.state.test {
+                awaitItem()
+                viewModel.onIntent(SendIntent.EditAmount("10"))
+                viewModel.onIntent(SendIntent.Review)
                 repository.nextQueueResult = QueueResult.InsufficientFunds
-                viewModel.onIntent(SendIntent.Submit)
+                viewModel.onIntent(SendIntent.Confirm)
+
                 val state = expectMostRecentItem()
                 assertEquals(SendError.InsufficientFunds, state.error)
+                assertEquals(SendStep.Edit, state.step)
                 assertEquals(false, state.isSubmitting)
+                assertEquals("10", state.amountText)
             }
+        }
+
+    @Test
+    fun `confirm without review queues nothing`() =
+        runTest {
+            viewModel.onIntent(SendIntent.EditAmount("10"))
+            viewModel.onIntent(SendIntent.Confirm)
+
+            assertEquals(SendStep.Edit, currentState().step)
+            assertEquals(emptyList(), repository.queued)
+        }
+
+    @Test
+    fun `going back from review keeps the form and allows changes`() =
+        runTest {
+            viewModel.onIntent(SendIntent.EditAmount("10"))
+            viewModel.onIntent(SendIntent.Review)
+            viewModel.onIntent(SendIntent.BackToEdit)
+            viewModel.onIntent(SendIntent.SelectDestination(carol.id))
+            viewModel.onIntent(SendIntent.Review)
+            viewModel.onIntent(SendIntent.Confirm)
+
+            assertEquals(listOf(QueuedTransfer(alice.id, carol.id, Money(1_000, sek))), repository.queued)
         }
 
     @Test
@@ -158,7 +205,7 @@ class SendViewModelTest {
         runTest {
             viewModel.state.test {
                 awaitItem()
-                viewModel.onIntent(SendIntent.Submit)
+                viewModel.onIntent(SendIntent.Review)
                 assertEquals(SendError.AmountEmpty, expectMostRecentItem().error)
 
                 viewModel.onIntent(SendIntent.EditAmount("1"))
@@ -172,9 +219,10 @@ class SendViewModelTest {
             val gate = CompletableDeferred<Unit>()
             repository.queueGate = gate
             viewModel.onIntent(SendIntent.EditAmount("10"))
+            viewModel.onIntent(SendIntent.Review)
 
             viewModel.effects.test {
-                viewModel.onIntent(SendIntent.Submit)
+                viewModel.onIntent(SendIntent.Confirm)
                 expectNoEvents()
                 assertTrue(repository.queued.isEmpty())
 
