@@ -15,7 +15,12 @@ enum class SendResult {
     CurrencyMismatch,
 }
 
-/** Validates a send, queues it on the device and asks for a sync. It never touches the network. */
+/**
+ * Validates a send, queues it on the device and asks for a sync. It never touches the network.
+ * A local funds refusal refreshes balances once and tries the same send again, so a top-up
+ * that arrived behind the app can go through without leaving the send flow. The refused
+ * attempt inserts nothing, so it does not consume an idempotency key.
+ */
 class SendMoney
     @Inject
     constructor(
@@ -37,7 +42,18 @@ class SendMoney
                 }
             if (rejection != null) return rejection
 
-            return when (repository.queueTransfer(source.id, destination.id, amount)) {
+            val first = attempt(source, destination, amount)
+            if (first != SendResult.InsufficientFunds) return first
+            sync.syncNow()
+            return attempt(source, destination, amount)
+        }
+
+        private suspend fun attempt(
+            source: Wallet,
+            destination: Wallet,
+            amount: Money,
+        ): SendResult =
+            when (repository.queueTransfer(source.id, destination.id, amount)) {
                 QueueResult.Queued -> {
                     sync.requestSync()
                     SendResult.Queued
@@ -47,5 +63,4 @@ class SendMoney
                     SendResult.InsufficientFunds
                 }
             }
-        }
     }
