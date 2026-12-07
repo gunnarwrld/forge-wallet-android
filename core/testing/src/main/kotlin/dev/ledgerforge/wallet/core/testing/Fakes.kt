@@ -24,12 +24,24 @@ class FakeWalletRepository : WalletRepository {
     val queued = mutableListOf<QueuedTransfer>()
     var nextQueueResult = QueueResult.Queued
 
+    /**
+     * The next this many [queueTransfer] calls are refused for funds. After that,
+     * [nextQueueResult] applies. A one-shot refusal models a stale balance that a refresh fixes.
+     */
+    var queueFundsRefusals = 0
+
     /** Holds [queueTransfer] open until completed, to test what happens in the meantime. */
     var queueGate: CompletableDeferred<Unit>? = null
 
     val retried = mutableListOf<String>()
     val dismissed = mutableListOf<String>()
     var retryResult = RetryResult.Queued
+
+    /**
+     * The next this many [retryTransfer] calls are refused for funds. After that,
+     * [retryResult] applies.
+     */
+    var retryFundsRefusals = 0
 
     /** Holds [retryTransfer] open until completed, to test what happens in the meantime. */
     var retryGate: CompletableDeferred<Unit>? = null
@@ -50,13 +62,24 @@ class FakeWalletRepository : WalletRepository {
         amount: Money,
     ): QueueResult {
         queueGate?.await()
-        if (nextQueueResult == QueueResult.Queued) queued += QueuedTransfer(source, destination, amount)
-        return nextQueueResult
+        val result =
+            if (queueFundsRefusals > 0) {
+                queueFundsRefusals--
+                QueueResult.InsufficientFunds
+            } else {
+                nextQueueResult
+            }
+        if (result == QueueResult.Queued) queued += QueuedTransfer(source, destination, amount)
+        return result
     }
 
     override suspend fun retryTransfer(failedId: String): RetryResult {
         retried += failedId
         retryGate?.await()
+        if (retryFundsRefusals > 0) {
+            retryFundsRefusals--
+            return RetryResult.InsufficientFunds
+        }
         return retryResult
     }
 

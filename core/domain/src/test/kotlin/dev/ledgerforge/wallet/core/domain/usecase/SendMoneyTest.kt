@@ -59,12 +59,27 @@ class SendMoneyTest {
         }
 
     @Test
-    fun `reports insufficient funds from the queue and does not sync`() =
+    fun `a funds refusal refreshes once and stays refused when still short`() =
         runTest {
             repository.nextQueueResult = QueueResult.InsufficientFunds
 
             assertEquals(SendResult.InsufficientFunds, sendMoney(alice, bob, Money(100, sek)))
+
+            assertEquals(emptyList(), repository.queued)
+            assertEquals(1, sync.immediateRequests)
             assertEquals(0, sync.requests)
+        }
+
+    @Test
+    fun `a funds refusal refreshes and queues when the balance then covers it`() =
+        runTest {
+            repository.queueFundsRefusals = 1
+
+            assertEquals(SendResult.Queued, sendMoney(alice, bob, Money(100, sek)))
+
+            assertEquals(listOf(QueuedTransfer(alice.id, bob.id, Money(100, sek))), repository.queued)
+            assertEquals(1, sync.immediateRequests)
+            assertEquals(1, sync.requests)
         }
 
     private fun wallet(
