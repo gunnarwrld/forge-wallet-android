@@ -1,5 +1,9 @@
 package dev.ledgerforge.wallet.feature.send
 
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,14 +22,17 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.fragment.app.FragmentActivity
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.ledgerforge.wallet.core.designsystem.component.AmountText
@@ -46,6 +53,13 @@ fun SendScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val currentOnQueued by rememberUpdatedState(onQueued)
+    val activity = LocalContext.current.findFragmentActivity()
+    DisposableEffect(activity) {
+        if (activity != null) viewModel.attachPrompt(activity)
+        onDispose {
+            if (activity != null) viewModel.detachPrompt(activity)
+        }
+    }
     LaunchedEffect(viewModel) {
         viewModel.effects.collect { currentOnQueued() }
     }
@@ -61,6 +75,12 @@ private fun SendContent(
     modifier: Modifier = Modifier,
 ) {
     val spacing = ForgeTheme.spacing
+    val busy = state.isSubmitting || state.isConfirming
+    if (LocalOnBackPressedDispatcherOwner.current != null) {
+        BackHandler(enabled = state.step == SendStep.Review && !busy) {
+            onIntent(SendIntent.BackToEdit)
+        }
+    }
     Scaffold(
         modifier = modifier.fillMaxSize(),
         topBar = {
@@ -71,7 +91,7 @@ private fun SendContent(
                 },
                 navigationIcon = {
                     val onBack = if (state.step == SendStep.Review) ({ onIntent(SendIntent.BackToEdit) }) else onCancel
-                    IconButton(onClick = onBack, enabled = !state.isSubmitting) {
+                    IconButton(onClick = onBack, enabled = !busy) {
                         Icon(ForgeIcons.Back, contentDescription = stringResource(R.string.send_back))
                     }
                 },
@@ -81,7 +101,7 @@ private fun SendContent(
         val contentModifier = Modifier.fillMaxSize().padding(innerPadding).padding(spacing.md)
         when (state.step) {
             SendStep.Edit -> EditContent(state, onIntent, contentModifier)
-            SendStep.Review -> ReviewContent(state, onIntent, contentModifier)
+            SendStep.Review -> ReviewContent(state, onIntent, busy, contentModifier)
         }
     }
 }
@@ -140,6 +160,7 @@ private fun EditContent(
 private fun ReviewContent(
     state: SendUiState,
     onIntent: (SendIntent) -> Unit,
+    busy: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val spacing = ForgeTheme.spacing
@@ -154,11 +175,11 @@ private fun ReviewContent(
         PrimaryButton(
             text = stringResource(R.string.send_confirm),
             onClick = { onIntent(SendIntent.Confirm) },
-            loading = state.isSubmitting,
+            loading = busy,
         )
         TextButton(
             onClick = { onIntent(SendIntent.BackToEdit) },
-            enabled = !state.isSubmitting,
+            enabled = !busy,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(stringResource(R.string.send_edit))
@@ -202,6 +223,13 @@ private fun WalletPicker(
         }
     }
 }
+
+private tailrec fun Context.findFragmentActivity(): FragmentActivity? =
+    when (this) {
+        is FragmentActivity -> this
+        is ContextWrapper -> baseContext.findFragmentActivity()
+        else -> null
+    }
 
 private fun SendError.message(): Int =
     when (this) {

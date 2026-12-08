@@ -17,7 +17,8 @@ class SendReducerTest {
 
     private val editing = SendForm(sourceId = alice, destinationId = bob, amountText = "10")
     private val reviewing = reduce(editing, SendAction.ReviewOpened(alice, bob, tenSek))
-    private val submitting = reduce(reviewing, SendAction.SubmitStarted)
+    private val confirming = reduce(reviewing, SendAction.ConfirmationStarted)
+    private val submitting = reduce(confirming, SendAction.SubmitStarted)
 
     @Test
     fun `opening the review pins the wallets and the exact amount`() {
@@ -39,6 +40,8 @@ class SendReducerTest {
                 SendAction.AmountEdited("99"),
                 SendAction.ReviewRefused(SendError.AmountEmpty),
                 SendAction.ReviewOpened(bob, alice, Money(1, sek)),
+                SendAction.SubmitStarted,
+                SendAction.ConfirmationCancelled,
             )
         actions.forEach { assertSame(reviewing, reduce(reviewing, it), "for $it") }
     }
@@ -53,9 +56,28 @@ class SendReducerTest {
     }
 
     @Test
-    fun `submitting is only accepted from the review step and only once`() {
-        assertSame(editing, reduce(editing, SendAction.SubmitStarted))
+    fun `confirmation starts only from review and only once`() {
+        assertSame(editing, reduce(editing, SendAction.ConfirmationStarted))
+        assertEquals(true, confirming.isConfirming)
+        assertEquals(SendStep.Review, confirming.step)
+        assertEquals(tenSek, confirming.reviewAmount)
+        assertSame(confirming, reduce(confirming, SendAction.ConfirmationStarted))
+    }
+
+    @Test
+    fun `cancelling confirmation stays on review without queueing`() {
+        val form = reduce(confirming, SendAction.ConfirmationCancelled)
+
+        assertEquals(SendStep.Review, form.step)
+        assertEquals(false, form.isConfirming)
+        assertEquals(tenSek, form.reviewAmount)
+    }
+
+    @Test
+    fun `submitting is only accepted once confirmation has started`() {
+        assertSame(reviewing, reduce(reviewing, SendAction.SubmitStarted))
         assertEquals(true, submitting.isSubmitting)
+        assertEquals(false, submitting.isConfirming)
         assertSame(submitting, reduce(submitting, SendAction.SubmitStarted))
     }
 
@@ -67,6 +89,8 @@ class SendReducerTest {
                 SendAction.AmountEdited("99"),
                 SendAction.BackToEdit,
                 SendAction.ReviewOpened(bob, alice, Money(1, sek)),
+                SendAction.ConfirmationStarted,
+                SendAction.ConfirmationCancelled,
             )
         actions.forEach { assertSame(submitting, reduce(submitting, it), "for $it") }
     }
