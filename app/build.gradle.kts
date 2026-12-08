@@ -32,6 +32,47 @@ android {
     }
 }
 
+abstract class CheckReleaseKeptTask : DefaultTask() {
+    @get:InputFile
+    abstract val usage: RegularFileProperty
+
+    @TaskAction
+    fun check() {
+        // usage.txt writes a removed class as its own line. "SomeClass:" means the class stayed
+        // and only unused members under it were dropped, which is not a removed class.
+        val removed =
+            usage
+                .get()
+                .asFile
+                .readLines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() && !it.startsWith("#") }
+                .toSet()
+        val required =
+            listOf(
+                "dev.ledgerforge.wallet.core.network.LedgerApi",
+                "dev.ledgerforge.wallet.core.network.TransferRequestDto",
+                "dev.ledgerforge.wallet.core.network.TransferRequestDto\$\$serializer",
+                "dev.ledgerforge.wallet.core.network.TransferReceiptDto",
+                "dev.ledgerforge.wallet.core.network.TransferReceiptDto\$\$serializer",
+                "dev.ledgerforge.wallet.ForgeWalletApplication",
+                "dev.ledgerforge.wallet.core.database.ForgeDatabase",
+                "dev.ledgerforge.wallet.core.database.ForgeDatabase_Impl",
+            )
+        val hit = required.filter { it in removed }
+        if (hit.isNotEmpty()) {
+            throw GradleException("R8 removed symbols the release build needs: ${hit.joinToString()}")
+        }
+    }
+}
+
+tasks.register<CheckReleaseKeptTask>("checkReleaseKept") {
+    group = "verification"
+    description = "Fails if R8 removed the ledger API, the transfer DTOs, the application, or the Room database."
+    dependsOn("assembleRelease")
+    usage.set(layout.buildDirectory.file("outputs/mapping/release/usage.txt"))
+}
+
 dependencies {
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.core.ktx)

@@ -42,6 +42,9 @@ jobs:
       - name: Assemble debug APK
         run: ./gradlew assembleDebug
 
+      - name: Assemble release and check R8 kept the ledger API
+        run: ./gradlew checkReleaseKept
+
       - name: Upload reports
         if: failure()
         uses: actions/upload-artifact@v7
@@ -51,9 +54,16 @@ jobs:
           path: |
             **/build/reports
             **/build/test-results
+            app/build/outputs/mapping/release/usage.txt
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
         with:
           name: forge-wallet-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+
+      - name: Upload release APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: forge-wallet-release-apk
+          path: app/build/outputs/apk/release/*.apk
