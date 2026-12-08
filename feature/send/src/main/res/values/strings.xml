@@ -7,6 +7,9 @@
     <string name="send_review">Review</string>
     <string name="send_review_title">Review transfer</string>
     <string name="send_confirm">Confirm and send</string>
+    <string name="send_biometric_title">Confirm transfer</string>
+    <string name="send_biometric_subtitle">Use your fingerprint, face or device credential.</string>
+    <string name="send_biometric_cancel">Cancel</string>
     <string name="send_edit">Edit</string>
     <string name="send_back">Back</string>
     <string name="send_works_offline">Works offline. It goes out as soon as you\'re connected.</string>

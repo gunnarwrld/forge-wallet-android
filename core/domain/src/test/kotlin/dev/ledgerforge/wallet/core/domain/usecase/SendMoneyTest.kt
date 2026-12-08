@@ -80,6 +80,17 @@ class SendMoneyTest {
         }
 
     @Test
+    fun `the duplicate check alone queues nothing and matches what a send would report`() =
+        runTest {
+            assertEquals(false, sendMoney.isPossibleDuplicate(alice.id, bob.id, Money(1_250, sek)))
+            sendMoney(alice, bob, Money(1_250, sek))
+
+            assertEquals(true, sendMoney.isPossibleDuplicate(alice.id, bob.id, Money(1_250, sek)))
+            assertEquals(false, sendMoney.isPossibleDuplicate(alice.id, carol.id, Money(1_250, sek)))
+            assertEquals(1, repository.queued.size)
+        }
+
+    @Test
     fun `a funds refusal refreshes once and stays refused when the fresh balance is still short`() =
         runTest {
             repository.nextQueueResult = QueueResult.InsufficientFunds

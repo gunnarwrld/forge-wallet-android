@@ -1,5 +1,6 @@
 package dev.ledgerforge.wallet.feature.send
 
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -31,6 +32,7 @@ data class SendUiState(
     /** The exact amount to confirm; set only on the review step. */
     val reviewAmount: Money? = null,
     val error: SendError? = null,
+    val isConfirming: Boolean = false,
     val isSubmitting: Boolean = false,
     /** The same send went out a moment ago; the review step asks before queueing another. */
     val confirmDuplicate: Boolean = false,
@@ -82,8 +84,8 @@ sealed interface SendEffect {
 }
 
 /**
- * Send flow: edit, review, confirm. Every state change goes through [reduce]; this class only
- * turns intents into actions and runs the one side effect, queueing the transfer.
+ * Send flow: edit, review, biometric step-up, then queue. Every state change goes through
+ * [reduce]. This class turns intents into actions and runs the prompt and the queue.
  */
 @HiltViewModel
 class SendViewModel
@@ -91,6 +93,7 @@ class SendViewModel
     constructor(
         private val repository: WalletRepository,
         private val sendMoney: SendMoney,
+        private val confirmation: TransferConfirmation,
     ) : ViewModel() {
         private val form = MutableStateFlow(SendForm())
         private val effectChannel = Channel<SendEffect>(Channel.BUFFERED)
@@ -100,6 +103,11 @@ class SendViewModel
         val state: StateFlow<SendUiState> =
             combine(repository.observeWallets(), form, ::toUiState)
                 .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MILLIS), SendUiState())
+
+        /** The screen owns the activity. The prompt needs it; this class does not keep it. */
+        fun attachPrompt(activity: FragmentActivity) = confirmation.attach(activity)
+
+        fun detachPrompt(activity: FragmentActivity) = confirmation.detach(activity)
 
         fun onIntent(intent: SendIntent) {
             when (intent) {
@@ -128,30 +136,60 @@ class SendViewModel
         }
 
         private fun confirm(confirmDuplicate: Boolean) {
-            // Claimed before anything suspends: a second tap would be a second key, and a real
-            // second payment. The reducer refuses SubmitStarted unless reviewing and not already
-            // submitting, so an unchanged form means this tap was not accepted. It stays claimed
-            // after success, because the screen is leaving.
+            // Claimed before the prompt: a second tap must not open a second prompt or mint a
+            // second key. The reducer accepts this only from the review step, so an unchanged
+            // form means this tap was not accepted. While the duplicate prompt is up, only its
+            // own answer may go on.
             val before = form.value
-            // While the duplicate prompt is up only its own answer may queue.
             if (before.confirmDuplicate != confirmDuplicate) return
-            val claimed = reduce(before, SendAction.SubmitStarted)
+            val claimed = reduce(before, SendAction.ConfirmationStarted)
             if (claimed == before || !form.compareAndSet(before, claimed)) return
             val amount = checkNotNull(claimed.reviewAmount)
+            val sourceId = claimed.sourceId
+            val destinationId = claimed.destinationId
             viewModelScope.launch {
-                val wallets = repository.observeWallets().first()
-                val source = wallets.firstOrNull { it.id == claimed.sourceId }
-                val destination = wallets.firstOrNull { it.id == claimed.destinationId }
-                if (source == null || destination == null) {
-                    // A pinned wallet vanished between review and confirm: send the user back.
-                    dispatch(SendAction.SubmitFailed(error = null))
+                // Asked before the prompt, so nobody gives a fingerprint and is then told it is a duplicate.
+                if (!confirmDuplicate && isPossibleDuplicate(sourceId, destinationId, amount)) {
+                    dispatch(SendAction.DuplicateSuspected)
                     return@launch
                 }
-                when (val result = sendMoney(source, destination, amount, confirmDuplicate)) {
-                    SendResult.Queued -> effectChannel.send(SendEffect.Queued)
-                    SendResult.PossibleDuplicate -> dispatch(SendAction.DuplicateSuspected)
-                    else -> dispatch(SendAction.SubmitFailed(result.toSendError()))
+                when (confirmation.confirm()) {
+                    ConfirmationResult.Confirmed -> queue(sourceId, destinationId, amount, confirmDuplicate)
+                    ConfirmationResult.Cancelled, ConfirmationResult.Failed -> dispatch(SendAction.ConfirmationCancelled)
                 }
+            }
+        }
+
+        private suspend fun isPossibleDuplicate(
+            sourceId: AccountId?,
+            destinationId: AccountId?,
+            amount: Money,
+        ): Boolean = sourceId != null && destinationId != null && sendMoney.isPossibleDuplicate(sourceId, destinationId, amount)
+
+        private suspend fun queue(
+            sourceId: AccountId?,
+            destinationId: AccountId?,
+            amount: Money,
+            confirmDuplicate: Boolean,
+        ) {
+            // Claimed only after the prompt succeeds. Until then nothing is inserted, so a
+            // cancel does not consume an idempotency key. It stays claimed after success,
+            // because the screen is leaving.
+            val before = form.value
+            val claimed = reduce(before, SendAction.SubmitStarted)
+            if (claimed == before || !form.compareAndSet(before, claimed)) return
+            val wallets = repository.observeWallets().first()
+            val source = wallets.firstOrNull { it.id == sourceId }
+            val destination = wallets.firstOrNull { it.id == destinationId }
+            if (source == null || destination == null) {
+                // A pinned wallet vanished between review and confirm: send the user back.
+                dispatch(SendAction.SubmitFailed(error = null))
+                return
+            }
+            when (val result = sendMoney(source, destination, amount, confirmDuplicate)) {
+                SendResult.Queued -> effectChannel.send(SendEffect.Queued)
+                SendResult.PossibleDuplicate -> dispatch(SendAction.DuplicateSuspected)
+                else -> dispatch(SendAction.SubmitFailed(result.toSendError()))
             }
         }
 
@@ -169,6 +207,7 @@ class SendViewModel
                 step = form.step,
                 reviewAmount = form.reviewAmount,
                 error = form.error,
+                isConfirming = form.isConfirming,
                 isSubmitting = form.isSubmitting,
                 confirmDuplicate = form.confirmDuplicate,
             )

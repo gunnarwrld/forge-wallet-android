@@ -1,5 +1,6 @@
 package dev.ledgerforge.wallet.core.domain.usecase
 
+import dev.ledgerforge.wallet.core.domain.model.AccountId
 import dev.ledgerforge.wallet.core.domain.model.QueueResult
 import dev.ledgerforge.wallet.core.domain.model.SyncRequester
 import dev.ledgerforge.wallet.core.domain.model.Wallet
@@ -54,7 +55,7 @@ class SendMoney
                 }
             if (rejection != null) return rejection
 
-            if (!confirmDuplicate && isRecentDuplicate(source, destination, amount)) {
+            if (!confirmDuplicate && isPossibleDuplicate(source.id, destination.id, amount)) {
                 return SendResult.PossibleDuplicate
             }
 
@@ -80,13 +81,17 @@ class SendMoney
                 }
             }
 
-        private suspend fun isRecentDuplicate(
-            source: Wallet,
-            destination: Wallet,
+        /**
+         * True when the same amount to the same person was queued a moment ago. A screen that asks
+         * for a step-up (a fingerprint) calls this first, so it can ask about the duplicate before it.
+         */
+        suspend fun isPossibleDuplicate(
+            sourceId: AccountId,
+            destinationId: AccountId,
             amount: Money,
         ): Boolean {
             val since = clock.instant().minus(DUPLICATE_WINDOW)
-            return repository.findRecentSame(source.id, destination.id, amount, since)
+            return repository.findRecentSame(sourceId, destinationId, amount, since)
         }
 
         companion object {
