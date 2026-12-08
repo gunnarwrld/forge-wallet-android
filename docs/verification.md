@@ -66,6 +66,28 @@ introduces these bugs one at a time. With the app at commit `619d586`, every one
 | Retrying under the refused key | 2 |
 | Removing the double-tap guard | 2 |
 
+## Screenshots
+
+Roborazzi records Compose screens for home, send (the edit step and the review step), activity,
+and the design-system components. The goldens are the PNGs under each module's `src/test/snapshots`.
+CI compares them with `verifyRoborazziDebug` and fails if a pixel differs. Compose UI tests in the
+same modules check the labels those screens already expose: the back buttons, the amount field,
+the submit buttons, and section headings.
+
+Record again after an intentional visual change, then commit the new PNGs:
+
+```bash
+./gradlew recordRoborazziDebug
+```
+
+Check them locally the way CI does:
+
+```bash
+./gradlew verifyRoborazziDebug
+```
+
+This does not replace the on-device chaos run.
+
 ## Not verified yet
 
 - A physical device. Doze and app standby can delay background work there.

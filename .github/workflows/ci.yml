@@ -39,6 +39,9 @@ jobs:
       - name: Unit tests (JVM and Robolectric)
         run: ./gradlew unitTest --continue
 
+      - name: Compare screenshots
+        run: ./gradlew verifyRoborazziDebug --continue
+
       - name: Assemble debug APK
         run: ./gradlew assembleDebug
 
@@ -51,6 +54,7 @@ jobs:
           path: |
             **/build/reports
             **/build/test-results
+            **/build/outputs/roborazzi
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v7
