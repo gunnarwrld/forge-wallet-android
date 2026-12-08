@@ -83,6 +83,28 @@ kotlinx.serialization models. It does not keep Hilt or Room as a whole. The logi
 the client is still `LedgerClientTest` against MockWebServer. That test does not run the minified
 process, and CI does not start an emulator.
 
+## Screenshots
+
+Roborazzi records Compose screens for home, send (the edit step and the review step), activity,
+and the design-system components. The goldens are the PNGs under each module's `src/test/snapshots`.
+CI compares them with `verifyRoborazziDebug` and fails if a pixel differs. Compose UI tests in the
+same modules check the labels those screens already expose: the back buttons, the amount field,
+the submit buttons, and section headings.
+
+Record again after an intentional visual change, then commit the new PNGs:
+
+```bash
+./gradlew recordRoborazziDebug
+```
+
+Check them locally the way CI does:
+
+```bash
+./gradlew verifyRoborazziDebug
+```
+
+This does not replace the on-device chaos run.
+
 ## Not verified yet
 
 - A physical device. Doze and app standby can delay background work there.
