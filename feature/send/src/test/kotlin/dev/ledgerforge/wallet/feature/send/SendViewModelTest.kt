@@ -14,6 +14,7 @@ import dev.ledgerforge.wallet.core.testing.QueuedTransfer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -32,7 +33,8 @@ class SendViewModelTest {
 
     private val repository = FakeWalletRepository()
     private val sync = FakeSyncRequester()
-    private val viewModel by lazy { SendViewModel(repository, SendMoney(repository, sync)) }
+    private val confirmation = FakeTransferConfirmation()
+    private val viewModel by lazy { SendViewModel(repository, SendMoney(repository, sync), confirmation) }
 
     @Before
     fun setUp() {
@@ -231,8 +233,87 @@ class SendViewModelTest {
             }
         }
 
+    @Test
+    fun `confirm does not queue until the prompt succeeds`() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            confirmation.gate = gate
+            viewModel.onIntent(SendIntent.EditAmount("12.50"))
+            viewModel.onIntent(SendIntent.Review)
+            viewModel.onIntent(SendIntent.Confirm)
+
+            assertEquals(emptyList(), repository.queued)
+            assertEquals(SendStep.Review, currentState().step)
+            assertEquals(true, currentState().isConfirming)
+            assertEquals(Money(1_250, sek), currentState().reviewAmount)
+
+            gate.complete(Unit)
+            yield()
+
+            assertEquals(listOf(QueuedTransfer(alice.id, bob.id, Money(1_250, sek))), repository.queued)
+        }
+
+    @Test
+    fun `cancelling the prompt leaves the review and queues nothing`() =
+        runTest {
+            confirmation.result = ConfirmationResult.Cancelled
+            viewModel.onIntent(SendIntent.EditAmount("12.50"))
+            viewModel.onIntent(SendIntent.Review)
+            viewModel.onIntent(SendIntent.Confirm)
+
+            val state = currentState()
+            assertEquals(SendStep.Review, state.step)
+            assertEquals(false, state.isConfirming)
+            assertEquals(Money(1_250, sek), state.reviewAmount)
+            assertEquals(emptyList(), repository.queued)
+        }
+
+    @Test
+    fun `a failed prompt leaves the review and queues nothing`() =
+        runTest {
+            confirmation.result = ConfirmationResult.Failed
+            viewModel.onIntent(SendIntent.EditAmount("12.50"))
+            viewModel.onIntent(SendIntent.Review)
+            viewModel.onIntent(SendIntent.Confirm)
+
+            val state = currentState()
+            assertEquals(SendStep.Review, state.step)
+            assertEquals(false, state.isConfirming)
+            assertEquals(emptyList(), repository.queued)
+        }
+
+    @Test
+    fun `a second confirm while the prompt is up is ignored`() =
+        runTest {
+            val gate = CompletableDeferred<Unit>()
+            confirmation.gate = gate
+            viewModel.onIntent(SendIntent.EditAmount("10"))
+            viewModel.onIntent(SendIntent.Review)
+
+            viewModel.onIntent(SendIntent.Confirm)
+            viewModel.onIntent(SendIntent.Confirm)
+            gate.complete(Unit)
+            yield()
+
+            assertEquals(1, confirmation.calls)
+            assertEquals(1, repository.queued.size)
+            assertEquals(listOf(QueuedTransfer(alice.id, bob.id, Money(1_000, sek))), repository.queued)
+        }
+
     private fun wallet(
         id: String,
         name: String,
     ) = Wallet(AccountId(id), name, Money(100_000, sek), Money(100_000, sek))
+}
+
+private class FakeTransferConfirmation : TransferConfirmation {
+    var result = ConfirmationResult.Confirmed
+    var calls = 0
+    var gate: CompletableDeferred<Unit>? = null
+
+    override suspend fun confirm(): ConfirmationResult {
+        calls++
+        gate?.await()
+        return result
+    }
 }

@@ -25,6 +25,8 @@ internal data class SendForm(
     /** The exact amount shown on the review step; only set while [step] is [SendStep.Review]. */
     val reviewAmount: Money? = null,
     val error: SendError? = null,
+    /** The biometric prompt is up. A second confirm is ignored until it finishes. */
+    val isConfirming: Boolean = false,
     val isSubmitting: Boolean = false,
 )
 
@@ -55,6 +57,12 @@ internal sealed interface SendAction {
 
     data object BackToEdit : SendAction
 
+    /** The review was accepted and the biometric prompt is starting. Nothing is queued yet. */
+    data object ConfirmationStarted : SendAction
+
+    /** The prompt was cancelled or failed. Stay on the review; the key was never created. */
+    data object ConfirmationCancelled : SendAction
+
     data object SubmitStarted : SendAction
 
     /** Queueing was refused; [error] is null when there is nothing the user can fix. */
@@ -75,16 +83,32 @@ internal fun reduce(
     // Once a transfer is being queued nothing may change it: the screen is about to leave.
     if (form.isSubmitting) {
         return if (action is SendAction.SubmitFailed) {
-            form.copy(isSubmitting = false, step = SendStep.Edit, reviewAmount = null, error = action.error)
+            form.copy(
+                isSubmitting = false,
+                isConfirming = false,
+                step = SendStep.Edit,
+                reviewAmount = null,
+                error = action.error,
+            )
         } else {
             form
         }
     }
+    if (form.isConfirming) return reduceWhileConfirming(form, action)
     return when (action) {
-        is SendAction.SourceSelected -> form.editing { copy(sourceId = action.id, error = null) }
-        is SendAction.DestinationSelected -> form.editing { copy(destinationId = action.id, error = null) }
-        is SendAction.AmountEdited -> form.editing { copy(amountText = action.text, error = null) }
-        is SendAction.ReviewOpened ->
+        is SendAction.SourceSelected -> {
+            form.editing { copy(sourceId = action.id, error = null) }
+        }
+
+        is SendAction.DestinationSelected -> {
+            form.editing { copy(destinationId = action.id, error = null) }
+        }
+
+        is SendAction.AmountEdited -> {
+            form.editing { copy(amountText = action.text, error = null) }
+        }
+
+        is SendAction.ReviewOpened -> {
             form.editing {
                 copy(
                     sourceId = action.sourceId,
@@ -94,17 +118,46 @@ internal fun reduce(
                     error = null,
                 )
             }
-        is SendAction.ReviewRefused -> form.editing { copy(error = action.error) }
-        SendAction.BackToEdit ->
+        }
+
+        is SendAction.ReviewRefused -> {
+            form.editing { copy(error = action.error) }
+        }
+
+        SendAction.BackToEdit -> {
             if (form.step == SendStep.Review) form.copy(step = SendStep.Edit, reviewAmount = null) else form
-        SendAction.SubmitStarted ->
-            if (form.step == SendStep.Review && form.reviewAmount != null) form.copy(isSubmitting = true) else form
-        is SendAction.SubmitFailed -> form
+        }
+
+        SendAction.ConfirmationStarted -> {
+            if (form.step == SendStep.Review && form.reviewAmount != null) form.copy(isConfirming = true) else form
+        }
+
+        SendAction.ConfirmationCancelled, SendAction.SubmitStarted, is SendAction.SubmitFailed -> {
+            form
+        }
     }
 }
 
-private inline fun SendForm.editing(change: SendForm.() -> SendForm): SendForm =
-    if (step == SendStep.Edit) change() else this
+/** The prompt is the double-tap claim. Only its result may move the form on. */
+private fun reduceWhileConfirming(
+    form: SendForm,
+    action: SendAction,
+): SendForm =
+    when (action) {
+        SendAction.ConfirmationCancelled -> {
+            form.copy(isConfirming = false)
+        }
+
+        SendAction.SubmitStarted -> {
+            if (form.reviewAmount != null) form.copy(isConfirming = false, isSubmitting = true) else form
+        }
+
+        else -> {
+            form
+        }
+    }
+
+private inline fun SendForm.editing(change: SendForm.() -> SendForm): SendForm = if (step == SendStep.Edit) change() else this
 
 /**
  * Checks what can be checked before the review step. Funds are left to the queue, which is the
@@ -116,15 +169,29 @@ internal fun reviewAction(
     amountText: String,
 ): SendAction =
     when (val parsed = MoneyParser.parse(amountText, source.availableBalance.currency)) {
-        is MoneyParseResult.Failure -> SendAction.ReviewRefused(parsed.error.toSendError())
-        is MoneyParseResult.Success ->
+        is MoneyParseResult.Failure -> {
+            SendAction.ReviewRefused(parsed.error.toSendError())
+        }
+
+        is MoneyParseResult.Success -> {
             when {
-                !parsed.money.isPositive -> SendAction.ReviewRefused(SendError.AmountNotPositive)
-                source.id == destination.id -> SendAction.ReviewRefused(SendError.SameWallet)
-                parsed.money.currency != destination.availableBalance.currency ->
+                !parsed.money.isPositive -> {
+                    SendAction.ReviewRefused(SendError.AmountNotPositive)
+                }
+
+                source.id == destination.id -> {
+                    SendAction.ReviewRefused(SendError.SameWallet)
+                }
+
+                parsed.money.currency != destination.availableBalance.currency -> {
                     SendAction.ReviewRefused(SendError.CurrencyMismatch)
-                else -> SendAction.ReviewOpened(source.id, destination.id, parsed.money)
+                }
+
+                else -> {
+                    SendAction.ReviewOpened(source.id, destination.id, parsed.money)
+                }
             }
+        }
     }
 
 private fun MoneyParseError.toSendError(): SendError =
