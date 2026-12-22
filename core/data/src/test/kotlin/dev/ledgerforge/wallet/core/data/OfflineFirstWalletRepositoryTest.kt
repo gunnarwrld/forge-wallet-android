@@ -54,6 +54,19 @@ class OfflineFirstWalletRepositoryTest {
         }
 
     @Test
+    fun `findRecentSame sees a transfer queued at the harness clock`() =
+        runBlocking {
+            val alice = harness.addWallet("alice", 1_000)
+            val bob = harness.addWallet("bob", 0)
+            harness.repository.queueTransfer(alice, bob, Money(400, sek))
+            val queuedAt = Instant.ofEpochSecond(2_000_000_000)
+
+            assertTrue(harness.repository.findRecentSame(alice, bob, Money(400, sek), queuedAt))
+            assertFalse(harness.repository.findRecentSame(alice, bob, Money(400, sek), queuedAt.plusMillis(1)))
+            assertFalse(harness.repository.findRecentSame(alice, bob, Money(401, sek), queuedAt))
+        }
+
+    @Test
     fun `every transfer gets its own UUID key`() =
         runBlocking {
             val alice = harness.addWallet("alice", 1_000)

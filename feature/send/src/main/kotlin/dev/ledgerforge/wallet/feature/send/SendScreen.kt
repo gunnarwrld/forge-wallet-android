@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -15,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -108,7 +110,7 @@ private fun SendContent(
             PrimaryButton(
                 text = stringResource(R.string.send_submit),
                 onClick = { onIntent(SendIntent.Submit) },
-                enabled = state.source != null && state.destination != null,
+                enabled = state.source != null && state.destination != null && !state.confirmDuplicate,
                 loading = state.isSubmitting,
             )
             Text(
@@ -117,6 +119,23 @@ private fun SendContent(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+    if (state.confirmDuplicate) {
+        AlertDialog(
+            onDismissRequest = { onIntent(SendIntent.DismissDuplicate) },
+            title = { Text(stringResource(R.string.send_duplicate_title)) },
+            text = { Text(stringResource(R.string.send_duplicate_message)) },
+            confirmButton = {
+                TextButton(onClick = { onIntent(SendIntent.ConfirmDuplicate) }) {
+                    Text(stringResource(R.string.send_duplicate_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { onIntent(SendIntent.DismissDuplicate) }) {
+                    Text(stringResource(R.string.send_duplicate_cancel))
+                }
+            },
+        )
     }
 }
 

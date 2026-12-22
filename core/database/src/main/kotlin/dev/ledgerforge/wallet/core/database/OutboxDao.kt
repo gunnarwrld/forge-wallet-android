@@ -6,6 +6,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 
 @Dao
+@Suppress("TooManyFunctions") // Insert, funds check, drain, settle, fail, retry, dismiss, and the duplicate lookup.
 interface OutboxDao {
     @Insert
     suspend fun insert(row: OutboxEntity): Long
@@ -74,6 +75,32 @@ interface OutboxDao {
 
     @Query("SELECT * FROM outbox WHERE idempotency_key = :key")
     suspend fun getByKey(key: String): OutboxEntity?
+
+    /**
+     * True when a live transfer with the same parties, amount and currency was queued at or after
+     * [sinceEpochMs]. Failed and dismissed rows are ignored: no money moved, so a retry is not a
+     * second payment.
+     */
+    @Query(
+        """
+        SELECT EXISTS(
+            SELECT 1 FROM outbox
+             WHERE source_account_id = :sourceAccountId
+               AND destination_account_id = :destinationAccountId
+               AND amount_minor = :amountMinor
+               AND currency_code = :currencyCode
+               AND created_at_epoch_ms >= :sinceEpochMs
+               AND status IN ('PENDING', 'SETTLED', 'RECONCILED')
+        )
+        """,
+    )
+    suspend fun findRecentSame(
+        sourceAccountId: String,
+        destinationAccountId: String,
+        amountMinor: Long,
+        currencyCode: String,
+        sinceEpochMs: Long,
+    ): Boolean
 
     /**
      * Queues a failed row's request again as a new row under [newKey], and dismisses the failed

@@ -15,4 +15,8 @@
     <string name="send_error_funds">Not enough available in this wallet.</string>
     <string name="send_error_same_wallet">Choose two different wallets.</string>
     <string name="send_error_currency">Both wallets need to use the same currency.</string>
+    <string name="send_duplicate_title">Send again?</string>
+    <string name="send_duplicate_message">Same amount to the same person a moment ago.</string>
+    <string name="send_duplicate_confirm">Send again</string>
+    <string name="send_duplicate_cancel">Cancel</string>
 </resources>

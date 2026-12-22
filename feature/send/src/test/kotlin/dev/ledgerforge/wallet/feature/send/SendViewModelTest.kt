@@ -17,7 +17,11 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -32,11 +36,14 @@ class SendViewModelTest {
 
     private val repository = FakeWalletRepository()
     private val sync = FakeSyncRequester()
-    private val viewModel by lazy { SendViewModel(repository, SendMoney(repository, sync)) }
+    private val now = Instant.parse("2026-12-22T12:00:00Z")
+    private val clock = Clock.fixed(now, ZoneOffset.UTC)
+    private val viewModel by lazy { SendViewModel(repository, SendMoney(repository, sync, clock)) }
 
     @Before
     fun setUp() {
         repository.wallets.value = listOf(alice, bob, carol)
+        repository.nowEpochMs = now.toEpochMilli()
     }
 
     private suspend fun currentState() = viewModel.state.first { it.wallets.isNotEmpty() }
@@ -164,6 +171,67 @@ class SendViewModelTest {
                 viewModel.onIntent(SendIntent.EditAmount("1"))
                 assertNull(expectMostRecentItem().error)
             }
+        }
+
+    @Test
+    fun `a second identical send asks for confirmation and queues nothing`() =
+        runTest {
+            repository.queueTransfer(alice.id, bob.id, Money(1_000, sek))
+            viewModel.onIntent(SendIntent.EditAmount("10"))
+
+            viewModel.state.test {
+                awaitItem()
+                viewModel.onIntent(SendIntent.Submit)
+                val state = expectMostRecentItem()
+                assertTrue(state.confirmDuplicate)
+                assertFalse(state.isSubmitting)
+            }
+            assertEquals(1, repository.queued.size)
+        }
+
+    @Test
+    fun `cancelling the duplicate prompt queues nothing more`() =
+        runTest {
+            repository.queueTransfer(alice.id, bob.id, Money(1_000, sek))
+            viewModel.onIntent(SendIntent.EditAmount("10"))
+            viewModel.onIntent(SendIntent.Submit)
+            viewModel.state.first { it.confirmDuplicate }
+
+            viewModel.onIntent(SendIntent.DismissDuplicate)
+
+            val state = viewModel.state.first { !it.confirmDuplicate && it.wallets.isNotEmpty() }
+            assertFalse(state.confirmDuplicate)
+            assertEquals(1, repository.queued.size)
+        }
+
+    @Test
+    fun `confirming the duplicate prompt queues exactly one more transfer`() =
+        runTest {
+            repository.queueTransfer(alice.id, bob.id, Money(1_000, sek))
+            viewModel.effects.test {
+                viewModel.onIntent(SendIntent.EditAmount("10"))
+                viewModel.onIntent(SendIntent.Submit)
+                viewModel.state.first { it.confirmDuplicate }
+                expectNoEvents()
+
+                viewModel.onIntent(SendIntent.ConfirmDuplicate)
+                assertEquals(SendEffect.Queued, awaitItem())
+            }
+            assertEquals(2, repository.queued.size)
+            assertEquals(1, sync.requests)
+        }
+
+    @Test
+    fun `a different amount after a recent send queues without prompting`() =
+        runTest {
+            repository.queueTransfer(alice.id, bob.id, Money(1_000, sek))
+            viewModel.effects.test {
+                viewModel.onIntent(SendIntent.EditAmount("11"))
+                viewModel.onIntent(SendIntent.Submit)
+                assertEquals(SendEffect.Queued, awaitItem())
+            }
+            assertEquals(2, repository.queued.size)
+            assertFalse(viewModel.state.first { it.wallets.isNotEmpty() }.confirmDuplicate)
         }
 
     @Test
