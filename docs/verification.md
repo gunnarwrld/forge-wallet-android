@@ -66,9 +66,27 @@ introduces these bugs one at a time. With the app at commit `619d586`, every one
 | Retrying under the refused key | 2 |
 | Removing the double-tap guard | 2 |
 
+## Minified release
+
+CI runs `checkReleaseKept`, which assembles the minified release (R8 and resource shrinking) and
+fails if `app/build/outputs/mapping/release/usage.txt` has a line that is exactly one of these
+names. That is how the file records a class R8 deleted. A `Class:` header only means unused
+members were dropped:
+
+- `LedgerApi`
+- `TransferRequestDto` and `TransferReceiptDto`, and their generated serializers
+- `ForgeWalletApplication`
+- `ForgeDatabase` and the generated `ForgeDatabase_Impl`
+
+`app/proguard-rules.pro` keeps the Retrofit interface, its HTTP annotations, and the
+kotlinx.serialization models. It does not keep Hilt or Room as a whole. The login-free check of
+the client is still `LedgerClientTest` against MockWebServer. That test does not run the minified
+process, and CI does not start an emulator.
+
 ## Not verified yet
 
 - A physical device. Doze and app standby can delay background work there.
 - The on-device version of the chaos run: 200 sends with airplane toggles and kills.
-- A minified release build at runtime. It builds, but nothing has exercised it.
+- A minified release process on a device. CI checks that the release assembles and that the
+  symbols above survived R8. Nothing has run that APK.
 - The Android Studio IDE. Everything so far ran through Gradle on the command line.
