@@ -2,6 +2,7 @@ package dev.ledgerforge.wallet.core.domain.model
 
 import dev.ledgerforge.wallet.core.money.Money
 import kotlinx.coroutines.flow.Flow
+import java.time.Instant
 
 interface WalletRepository {
     fun observeWallets(): Flow<List<Wallet>>
@@ -14,6 +15,17 @@ interface WalletRepository {
         destination: AccountId,
         amount: Money,
     ): QueueResult
+
+    /**
+     * True when a live transfer with the same source, destination, amount and currency was queued
+     * at or after [since]. Used to catch a second tap or a resend while the first is still pending.
+     */
+    suspend fun findRecentSame(
+        source: AccountId,
+        destination: AccountId,
+        amount: Money,
+        since: Instant,
+    ): Boolean
 
     /**
      * Queues a refused transfer again, as a new intent under a new key, and dismisses the refused

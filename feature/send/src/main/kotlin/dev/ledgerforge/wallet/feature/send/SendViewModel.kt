@@ -31,6 +31,7 @@ data class SendUiState(
     val amountText: String = "",
     val error: SendError? = null,
     val isSubmitting: Boolean = false,
+    val confirmDuplicate: Boolean = false,
 )
 
 enum class SendError {
@@ -58,6 +59,12 @@ sealed interface SendIntent {
     ) : SendIntent
 
     data object Submit : SendIntent
+
+    /** The user confirmed a second identical send after the duplicate prompt. */
+    data object ConfirmDuplicate : SendIntent
+
+    /** The user cancelled the duplicate prompt. Nothing is queued. */
+    data object DismissDuplicate : SendIntent
 }
 
 sealed interface SendEffect {
@@ -71,6 +78,7 @@ private data class SendForm(
     val amountText: String = "",
     val error: SendError? = null,
     val isSubmitting: Boolean = false,
+    val confirmDuplicate: Boolean = false,
 )
 
 /**
@@ -95,18 +103,38 @@ class SendViewModel
 
         fun onIntent(intent: SendIntent) {
             when (intent) {
-                is SendIntent.SelectSource -> form.update { it.copy(sourceId = intent.id, error = null) }
-                is SendIntent.SelectDestination -> form.update { it.copy(destinationId = intent.id, error = null) }
-                is SendIntent.EditAmount -> form.update { it.copy(amountText = intent.text, error = null) }
-                SendIntent.Submit -> submit()
+                is SendIntent.SelectSource -> {
+                    form.update { it.copy(sourceId = intent.id, error = null, confirmDuplicate = false) }
+                }
+
+                is SendIntent.SelectDestination -> {
+                    form.update { it.copy(destinationId = intent.id, error = null, confirmDuplicate = false) }
+                }
+
+                is SendIntent.EditAmount -> {
+                    form.update { it.copy(amountText = intent.text, error = null, confirmDuplicate = false) }
+                }
+
+                SendIntent.Submit -> {
+                    submit(confirmDuplicate = false)
+                }
+
+                SendIntent.ConfirmDuplicate -> {
+                    submit(confirmDuplicate = true)
+                }
+
+                SendIntent.DismissDuplicate -> {
+                    form.update { it.copy(confirmDuplicate = false) }
+                }
             }
         }
 
-        private fun submit() {
+        private fun submit(confirmDuplicate: Boolean) {
             // Claimed before anything suspends: a second tap would be a second key, and a real
             // second payment. It stays claimed after success, because the screen is leaving.
             if (form.value.isSubmitting) return
-            form.update { it.copy(isSubmitting = true, error = null) }
+            if (form.value.confirmDuplicate && !confirmDuplicate) return
+            form.update { it.copy(isSubmitting = true, error = null, confirmDuplicate = false) }
             viewModelScope.launch {
                 val current = toUiState(repository.observeWallets().first(), form.value)
                 val source = current.source
@@ -115,24 +143,43 @@ class SendViewModel
                     form.update { it.copy(isSubmitting = false) }
                     return@launch
                 }
-                val error = queue(source, destination, current.amountText)
-                if (error == null) {
-                    effectChannel.send(SendEffect.Queued)
-                } else {
-                    form.update { it.copy(isSubmitting = false, error = error) }
+                when (val outcome = queue(source, destination, current.amountText, confirmDuplicate)) {
+                    QueueOutcome.Queued -> {
+                        effectChannel.send(SendEffect.Queued)
+                    }
+
+                    QueueOutcome.PossibleDuplicate -> {
+                        form.update { it.copy(isSubmitting = false, confirmDuplicate = true) }
+                    }
+
+                    is QueueOutcome.Rejected -> {
+                        form.update { it.copy(isSubmitting = false, error = outcome.error) }
+                    }
                 }
             }
         }
 
-        /** Returns null once the transfer is safely queued. */
         private suspend fun queue(
             source: Wallet,
             destination: Wallet,
             amountText: String,
-        ): SendError? =
+            confirmDuplicate: Boolean,
+        ): QueueOutcome =
             when (val parsed = MoneyParser.parse(amountText, source.availableBalance.currency)) {
-                is MoneyParseResult.Failure -> parsed.error.toSendError()
-                is MoneyParseResult.Success -> sendMoney(source, destination, parsed.money).toSendError()
+                is MoneyParseResult.Failure -> {
+                    QueueOutcome.Rejected(parsed.error.toSendError())
+                }
+
+                is MoneyParseResult.Success -> {
+                    when (val result = sendMoney(source, destination, parsed.money, confirmDuplicate)) {
+                        SendResult.Queued -> QueueOutcome.Queued
+                        SendResult.PossibleDuplicate -> QueueOutcome.PossibleDuplicate
+                        SendResult.InsufficientFunds -> QueueOutcome.Rejected(SendError.InsufficientFunds)
+                        SendResult.AmountNotPositive -> QueueOutcome.Rejected(SendError.AmountNotPositive)
+                        SendResult.SameWallet -> QueueOutcome.Rejected(SendError.SameWallet)
+                        SendResult.CurrencyMismatch -> QueueOutcome.Rejected(SendError.CurrencyMismatch)
+                    }
+                }
             }
 
         private fun toUiState(
@@ -141,7 +188,15 @@ class SendViewModel
         ): SendUiState {
             val source = wallets.firstOrNull { it.id == form.sourceId } ?: wallets.firstOrNull()
             val destination = wallets.firstOrNull { it.id == form.destinationId } ?: wallets.firstOrNull { it != source }
-            return SendUiState(wallets, source, destination, form.amountText, form.error, form.isSubmitting)
+            return SendUiState(
+                wallets,
+                source,
+                destination,
+                form.amountText,
+                form.error,
+                form.isSubmitting,
+                form.confirmDuplicate,
+            )
         }
 
         private companion object {
@@ -157,11 +212,12 @@ private fun MoneyParseError.toSendError(): SendError =
         MoneyParseError.Overflow -> SendError.AmountTooLarge
     }
 
-private fun SendResult.toSendError(): SendError? =
-    when (this) {
-        SendResult.Queued -> null
-        SendResult.InsufficientFunds -> SendError.InsufficientFunds
-        SendResult.AmountNotPositive -> SendError.AmountNotPositive
-        SendResult.SameWallet -> SendError.SameWallet
-        SendResult.CurrencyMismatch -> SendError.CurrencyMismatch
-    }
+private sealed interface QueueOutcome {
+    data object Queued : QueueOutcome
+
+    data object PossibleDuplicate : QueueOutcome
+
+    data class Rejected(
+        val error: SendError,
+    ) : QueueOutcome
+}

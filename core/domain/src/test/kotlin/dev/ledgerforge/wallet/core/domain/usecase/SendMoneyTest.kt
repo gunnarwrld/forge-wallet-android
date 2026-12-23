@@ -9,7 +9,13 @@ import dev.ledgerforge.wallet.core.testing.FakeSyncRequester
 import dev.ledgerforge.wallet.core.testing.FakeWalletRepository
 import dev.ledgerforge.wallet.core.testing.QueuedTransfer
 import kotlinx.coroutines.test.runTest
+import org.junit.Before
 import org.junit.Test
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 import kotlin.test.assertEquals
 
 class SendMoneyTest {
@@ -17,10 +23,25 @@ class SendMoneyTest {
     private val eur = CurrencyCode.of("EUR")
     private val alice = wallet("alice", sek)
     private val bob = wallet("bob", sek)
+    private val carol = wallet("carol", sek)
 
     private val repository = FakeWalletRepository()
     private val sync = FakeSyncRequester()
-    private val sendMoney = SendMoney(repository, sync)
+    private var now = Instant.parse("2026-12-22T12:00:00Z")
+    private val clock =
+        object : Clock() {
+            override fun instant(): Instant = now
+
+            override fun getZone() = ZoneOffset.UTC
+
+            override fun withZone(zone: ZoneId) = this
+        }
+    private val sendMoney = SendMoney(repository, sync, clock)
+
+    @Before
+    fun setUp() {
+        repository.nowEpochMs = now.toEpochMilli()
+    }
 
     @Test
     fun `queues the transfer and asks for a sync`() =
@@ -65,6 +86,58 @@ class SendMoneyTest {
 
             assertEquals(SendResult.InsufficientFunds, sendMoney(alice, bob, Money(100, sek)))
             assertEquals(0, sync.requests)
+        }
+
+    @Test
+    fun `a second identical send within two minutes is a possible duplicate`() =
+        runTest {
+            assertEquals(SendResult.Queued, sendMoney(alice, bob, Money(1_250, sek)))
+
+            assertEquals(SendResult.PossibleDuplicate, sendMoney(alice, bob, Money(1_250, sek)))
+            assertEquals(listOf(QueuedTransfer(alice.id, bob.id, Money(1_250, sek))), repository.queued)
+            assertEquals(1, sync.requests)
+        }
+
+    @Test
+    fun `confirming a possible duplicate queues exactly one more transfer`() =
+        runTest {
+            sendMoney(alice, bob, Money(1_250, sek))
+
+            assertEquals(SendResult.Queued, sendMoney(alice, bob, Money(1_250, sek), confirmDuplicate = true))
+            assertEquals(2, repository.queued.size)
+            assertEquals(2, sync.requests)
+        }
+
+    @Test
+    fun `a different amount or recipient is not a duplicate`() =
+        runTest {
+            sendMoney(alice, bob, Money(1_250, sek))
+
+            assertEquals(SendResult.Queued, sendMoney(alice, bob, Money(1_251, sek)))
+            assertEquals(SendResult.Queued, sendMoney(alice, carol, Money(1_250, sek)))
+            assertEquals(3, repository.queued.size)
+        }
+
+    @Test
+    fun `the same send after the duplicate window queues without prompting`() =
+        runTest {
+            sendMoney(alice, bob, Money(1_250, sek))
+            now = now.plus(SendMoney.DUPLICATE_WINDOW).plus(Duration.ofMillis(1))
+            repository.nowEpochMs = now.toEpochMilli()
+
+            assertEquals(SendResult.Queued, sendMoney(alice, bob, Money(1_250, sek)))
+            assertEquals(2, repository.queued.size)
+        }
+
+    @Test
+    fun `a send exactly at the two minute boundary is still a possible duplicate`() =
+        runTest {
+            sendMoney(alice, bob, Money(1_250, sek))
+            now = now.plus(SendMoney.DUPLICATE_WINDOW)
+            repository.nowEpochMs = now.toEpochMilli()
+
+            assertEquals(SendResult.PossibleDuplicate, sendMoney(alice, bob, Money(1_250, sek)))
+            assertEquals(1, repository.queued.size)
         }
 
     private fun wallet(

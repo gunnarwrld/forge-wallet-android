@@ -232,4 +232,44 @@ class OutboxDaoTest {
             assertEquals(OutboxStatus.DISMISSED, outbox.getByKey("failed")?.status)
             assertEquals(OutboxStatus.PENDING, outbox.getByKey("pending")?.status)
         }
+
+    @Test
+    fun `findRecentSame matches the same parties, amount and currency inside the window`() =
+        runTest {
+            outbox.enqueueIfFunded(transfer("k1", amountMinor = 400, createdAt = 5_000))
+
+            assertTrue(outbox.findRecentSame("alice", "bob", 400, "SEK", sinceEpochMs = 5_000))
+            assertTrue(outbox.findRecentSame("alice", "bob", 400, "SEK", sinceEpochMs = 4_999))
+            assertFalse(outbox.findRecentSame("alice", "bob", 400, "SEK", sinceEpochMs = 5_001))
+        }
+
+    @Test
+    fun `findRecentSame ignores a different amount, recipient, source or currency`() =
+        runTest {
+            outbox.enqueueIfFunded(transfer("k1", amountMinor = 400, createdAt = 5_000))
+
+            assertFalse(outbox.findRecentSame("alice", "bob", 401, "SEK", sinceEpochMs = 0))
+            assertFalse(outbox.findRecentSame("alice", "carol", 400, "SEK", sinceEpochMs = 0))
+            assertFalse(outbox.findRecentSame("carol", "bob", 400, "SEK", sinceEpochMs = 0))
+            assertFalse(outbox.findRecentSame("alice", "bob", 400, "EUR", sinceEpochMs = 0))
+        }
+
+    @Test
+    fun `findRecentSame ignores failed and dismissed rows`() =
+        runTest {
+            failedRow(amountMinor = 400)
+            assertFalse(outbox.findRecentSame("alice", "bob", 400, "SEK", sinceEpochMs = 0))
+
+            outbox.dismissFailed("failed")
+            assertFalse(outbox.findRecentSame("alice", "bob", 400, "SEK", sinceEpochMs = 0))
+        }
+
+    @Test
+    fun `findRecentSame still matches a settled transfer`() =
+        runTest {
+            outbox.enqueueIfFunded(transfer("k1", amountMinor = 400, createdAt = 5_000))
+            outbox.markSettled(outbox.nextPending()!!.seq, "transfer-1")
+
+            assertTrue(outbox.findRecentSame("alice", "bob", 400, "SEK", sinceEpochMs = 5_000))
+        }
 }

@@ -62,6 +62,20 @@ class OfflineFirstWalletRepository
             return if (outbox.enqueueIfFunded(row)) QueueResult.Queued else QueueResult.InsufficientFunds
         }
 
+        override suspend fun findRecentSame(
+            source: AccountId,
+            destination: AccountId,
+            amount: Money,
+            since: Instant,
+        ): Boolean =
+            outbox.findRecentSame(
+                sourceAccountId = source.value,
+                destinationAccountId = destination.value,
+                amountMinor = amount.minor,
+                currencyCode = amount.currency.code,
+                sinceEpochMs = since.toEpochMilli(),
+            )
+
         override suspend fun retryTransfer(failedId: String): RetryResult =
             when (outbox.retryFailed(failedId, newKey = UUID.randomUUID().toString(), createdAtEpochMs = clock.millis())) {
                 RetryOutcome.QUEUED -> RetryResult.Queued

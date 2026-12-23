@@ -11,6 +11,7 @@ import dev.ledgerforge.wallet.core.money.Money
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.time.Instant
 
 data class QueuedTransfer(
     val source: AccountId,
@@ -23,6 +24,14 @@ class FakeWalletRepository : WalletRepository {
     val activity = MutableStateFlow<List<ActivityItem>>(emptyList())
     val queued = mutableListOf<QueuedTransfer>()
     var nextQueueResult = QueueResult.Queued
+
+    /**
+     * Epoch millis stamped onto queued transfers for [findRecentSame]. Null uses the wall clock,
+     * which is enough when the caller also uses a real [java.time.Clock].
+     */
+    var nowEpochMs: Long? = null
+
+    private val queuedAt = mutableListOf<QueuedAt>()
 
     /** Holds [queueTransfer] open until completed, to test what happens in the meantime. */
     var queueGate: CompletableDeferred<Unit>? = null
@@ -50,9 +59,29 @@ class FakeWalletRepository : WalletRepository {
         amount: Money,
     ): QueueResult {
         queueGate?.await()
-        if (nextQueueResult == QueueResult.Queued) queued += QueuedTransfer(source, destination, amount)
+        if (nextQueueResult == QueueResult.Queued) {
+            queued += QueuedTransfer(source, destination, amount)
+            queuedAt += QueuedAt(source, destination, amount, currentTimeMillis())
+        }
         return nextQueueResult
     }
+
+    override suspend fun findRecentSame(
+        source: AccountId,
+        destination: AccountId,
+        amount: Money,
+        since: Instant,
+    ): Boolean {
+        val sinceMs = since.toEpochMilli()
+        return queuedAt.any {
+            it.source == source &&
+                it.destination == destination &&
+                it.amount == amount &&
+                it.atEpochMs >= sinceMs
+        }
+    }
+
+    private fun currentTimeMillis(): Long = nowEpochMs ?: System.currentTimeMillis()
 
     override suspend fun retryTransfer(failedId: String): RetryResult {
         retried += failedId
@@ -69,6 +98,13 @@ class FakeWalletRepository : WalletRepository {
         demoWalletsGate?.await()
         return demoWalletsResult
     }
+
+    private data class QueuedAt(
+        val source: AccountId,
+        val destination: AccountId,
+        val amount: Money,
+        val atEpochMs: Long,
+    )
 }
 
 class FakeSyncRequester : SyncRequester {
