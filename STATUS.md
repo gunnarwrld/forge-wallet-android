@@ -1,17 +1,16 @@
 ---
-updated: 2026-12-02T12:00:00+01:00
-last_run: { task: T02b, result: partial }
+updated: 2026-12-24T11:30:00+01:00
+last_run: { task: T06, result: done }
 blocked: false
 blocker: ""
-next: T03
+next: T05
 ---
 ## Last run
-- Added `SendReducer.kt` in feature:send: a pure `reduce(SendForm, SendAction)` state machine (Edit -> Review -> submitting) plus `reviewAction()` local validation (parse, positive, same wallet, currency).
-- `SendViewModel` now routes every state change through the reducer; intents are `Review`, `BackToEdit`, `Confirm` (replacing `Submit`). Double-tap guard kept: the reducer only accepts `SubmitStarted` once, from Review; review pins source/destination/amount so Confirm queues exactly what was shown.
-- `SendScreen` shows a review step (From / To / exact amount, "Confirm and send", "Edit"); top-bar back returns to Edit while reviewing. New strings added, unused `send_submit` removed.
-- Tests: new `SendReducerTest` (8 cases); `SendViewModelTest` updated for review/confirm, plus confirm-without-review, back-and-change, refusal-returns-to-edit.
-- NOT RUN: `./gradlew --offline :feature:send:testDebugUnitTest` fails (no Android SDK); `ktlintCheck`/`detekt` fail (ktlint-cli 1.8.0 / detekt-cli not in offline Gradle cache). JDK 21 is now present.
+- This branch carries the whole send stack on top of main (which already has T08, #15, and the duplicate-send prompt, #27): T04 balance refresh (#12), T02 review step and reducer (#7), T03 screen-lock confirmation (#13) and T06 screenshot and Compose UI tests (#14).
+- T04: a refused send or retry waits for the balance refresh (`SyncRequester.refreshBalances()`, up to 5 s) before trying once more.
+- T03: Confirm checks for a duplicate first, then asks for a biometric or the screen lock (PIN, pattern or password). A phone without a screen lock gets an error on the review step and cannot send.
+- T06: Roborazzi goldens for home, send, activity and the design system; Compose tests check that taps send the right intents.
 ## Notes for next run
-- Result is partial only because nothing compiled here: run `./gradlew ktlintCheck detekt lintDebug unitTest` with an Android SDK and network before marking T02 done.
-- System back (BackHandler) is not wired on the review step; feature modules don't depend on activity-compose. Consider adding it with T03.
-- T03 biometric step-up should hook in `SendViewModel.confirm()` before `SendAction.SubmitStarted` (or as a new step between Review and submitting in the reducer).
+- T05 (local FeatureFlags) is next.
+- Still open for T09 (device run): a phone on API 26-29 with only a PIN, a phone on API 30+ with no screen lock, and a rotation while the prompt is shown.
+- Goldens are exact-pixel and were recorded on Linux; record them on the CI runner (or set a small tolerance) before re-recording on another host.
