@@ -74,6 +74,32 @@ class SendReducerTest {
     }
 
     @Test
+    fun `a refused confirmation stays on review with the error and queues nothing`() {
+        val form = reduce(confirming, SendAction.ConfirmationRefused(SendError.ScreenLockRequired))
+
+        assertEquals(false, form.isConfirming)
+        assertEquals(false, form.isSubmitting)
+        assertEquals(SendStep.Review, form.step)
+        assertEquals(tenSek, form.reviewAmount)
+        assertEquals(SendError.ScreenLockRequired, form.error)
+    }
+
+    @Test
+    fun `confirming again clears the previous confirmation error`() {
+        val refused = reduce(confirming, SendAction.ConfirmationRefused(SendError.ConfirmationFailed))
+
+        val again = reduce(refused, SendAction.ConfirmationStarted)
+        assertEquals(true, again.isConfirming)
+        assertNull(again.error)
+    }
+
+    @Test
+    fun `a confirmation refusal outside a confirmation changes nothing`() {
+        assertSame(reviewing, reduce(reviewing, SendAction.ConfirmationRefused(SendError.ScreenLockRequired)))
+        assertSame(submitting, reduce(submitting, SendAction.ConfirmationRefused(SendError.ConfirmationFailed)))
+    }
+
+    @Test
     fun `submitting is only accepted once confirmation has started`() {
         assertSame(reviewing, reduce(reviewing, SendAction.SubmitStarted))
         assertEquals(true, submitting.isSubmitting)

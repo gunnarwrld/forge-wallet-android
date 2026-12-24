@@ -357,11 +357,12 @@ class SendViewModelTest {
             assertEquals(SendStep.Review, state.step)
             assertEquals(false, state.isConfirming)
             assertEquals(Money(1_250, sek), state.reviewAmount)
+            assertNull(state.error, "cancelling is the user's choice, not an error")
             assertEquals(emptyList(), repository.queued)
         }
 
     @Test
-    fun `a failed prompt leaves the review and queues nothing`() =
+    fun `a failed prompt leaves the review with an error and queues nothing`() =
         runTest {
             confirmation.result = ConfirmationResult.Failed
             viewModel.onIntent(SendIntent.EditAmount("12.50"))
@@ -371,6 +372,22 @@ class SendViewModelTest {
             val state = currentState()
             assertEquals(SendStep.Review, state.step)
             assertEquals(false, state.isConfirming)
+            assertEquals(SendError.ConfirmationFailed, state.error, "the user is told, not left with a spinner that stops")
+            assertEquals(emptyList(), repository.queued)
+        }
+
+    @Test
+    fun `a phone without a screen lock cannot send and is told why`() =
+        runTest {
+            confirmation.result = ConfirmationResult.NoScreenLock
+            viewModel.onIntent(SendIntent.EditAmount("12.50"))
+            viewModel.onIntent(SendIntent.Review)
+            viewModel.onIntent(SendIntent.Confirm)
+
+            val state = currentState()
+            assertEquals(SendStep.Review, state.step)
+            assertEquals(false, state.isConfirming)
+            assertEquals(SendError.ScreenLockRequired, state.error)
             assertEquals(emptyList(), repository.queued)
         }
 

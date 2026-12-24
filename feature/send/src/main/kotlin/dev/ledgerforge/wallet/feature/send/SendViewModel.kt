@@ -47,6 +47,12 @@ enum class SendError {
     InsufficientFunds,
     SameWallet,
     CurrencyMismatch,
+
+    /** No screen lock on the phone, so the transfer cannot be confirmed. */
+    ScreenLockRequired,
+
+    /** The prompt failed or could not be shown. */
+    ConfirmationFailed,
 }
 
 sealed interface SendIntent {
@@ -155,7 +161,9 @@ class SendViewModel
                 }
                 when (confirmation.confirm()) {
                     ConfirmationResult.Confirmed -> queue(sourceId, destinationId, amount, confirmDuplicate)
-                    ConfirmationResult.Cancelled, ConfirmationResult.Failed -> dispatch(SendAction.ConfirmationCancelled)
+                    ConfirmationResult.Cancelled -> dispatch(SendAction.ConfirmationCancelled)
+                    ConfirmationResult.NoScreenLock -> dispatch(SendAction.ConfirmationRefused(SendError.ScreenLockRequired))
+                    ConfirmationResult.Failed -> dispatch(SendAction.ConfirmationRefused(SendError.ConfirmationFailed))
                 }
             }
         }

@@ -62,8 +62,13 @@ internal sealed interface SendAction {
     /** The review was accepted and the biometric prompt is starting. Nothing is queued yet. */
     data object ConfirmationStarted : SendAction
 
-    /** The prompt was cancelled or failed. Stay on the review; the key was never created. */
+    /** The user cancelled the prompt. Stay on the review; the key was never created. */
     data object ConfirmationCancelled : SendAction
+
+    /** The phone could not confirm it is the owner. Stay on the review and say why; nothing was queued. */
+    data class ConfirmationRefused(
+        val error: SendError,
+    ) : SendAction
 
     data object SubmitStarted : SendAction
 
@@ -150,7 +155,7 @@ internal fun reduce(
 
         SendAction.ConfirmationStarted -> {
             if (form.step == SendStep.Review && form.reviewAmount != null) {
-                form.copy(isConfirming = true, confirmDuplicate = false)
+                form.copy(isConfirming = true, confirmDuplicate = false, error = null)
             } else {
                 form
             }
@@ -161,6 +166,7 @@ internal fun reduce(
         }
 
         SendAction.ConfirmationCancelled,
+        is SendAction.ConfirmationRefused,
         SendAction.SubmitStarted,
         is SendAction.SubmitFailed,
         SendAction.DuplicateSuspected,
@@ -178,6 +184,10 @@ private fun reduceWhileConfirming(
     when (action) {
         SendAction.ConfirmationCancelled -> {
             form.copy(isConfirming = false)
+        }
+
+        is SendAction.ConfirmationRefused -> {
+            form.copy(isConfirming = false, error = action.error)
         }
 
         SendAction.SubmitStarted -> {

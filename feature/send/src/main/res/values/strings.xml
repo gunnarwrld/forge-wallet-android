@@ -9,7 +9,6 @@
     <string name="send_confirm">Confirm and send</string>
     <string name="send_biometric_title">Confirm transfer</string>
     <string name="send_biometric_subtitle">Use your fingerprint, face or device credential.</string>
-    <string name="send_biometric_cancel">Cancel</string>
     <string name="send_edit">Edit</string>
     <string name="send_back">Back</string>
     <string name="send_works_offline">Works offline. It goes out as soon as you\'re connected.</string>
@@ -21,6 +20,8 @@
     <string name="send_error_funds">Not enough available in this wallet.</string>
     <string name="send_error_same_wallet">Choose two different wallets.</string>
     <string name="send_error_currency">Both wallets need to use the same currency.</string>
+    <string name="send_error_screen_lock">Set up a screen lock (PIN, pattern or password) on this phone to send money.</string>
+    <string name="send_error_confirmation">Couldn\'t confirm it\'s you. Try again.</string>
     <string name="send_duplicate_title">Send again?</string>
     <string name="send_duplicate_message">Same amount to the same person a moment ago.</string>
     <string name="send_duplicate_confirm">Send again</string>

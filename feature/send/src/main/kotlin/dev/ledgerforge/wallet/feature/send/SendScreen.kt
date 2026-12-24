@@ -190,6 +190,13 @@ private fun ReviewContent(
                 AmountText(amount, style = MaterialTheme.typography.titleLarge)
             }
         }
+        state.error?.let { error ->
+            Text(
+                text = stringResource(error.message()),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.error,
+            )
+        }
         PrimaryButton(
             text = stringResource(R.string.send_confirm),
             onClick = { onIntent(SendIntent.Confirm) },
@@ -259,6 +266,8 @@ private fun SendError.message(): Int =
         SendError.InsufficientFunds -> R.string.send_error_funds
         SendError.SameWallet -> R.string.send_error_same_wallet
         SendError.CurrencyMismatch -> R.string.send_error_currency
+        SendError.ScreenLockRequired -> R.string.send_error_screen_lock
+        SendError.ConfirmationFailed -> R.string.send_error_confirmation
     }
 
 @Preview

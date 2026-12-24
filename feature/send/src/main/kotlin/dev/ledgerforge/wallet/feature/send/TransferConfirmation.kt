@@ -6,6 +6,9 @@ import androidx.fragment.app.FragmentActivity
 enum class ConfirmationResult {
     Confirmed,
     Cancelled,
+
+    /** The phone has no screen lock, so nothing can confirm it is the owner. Sending is refused. */
+    NoScreenLock,
     Failed,
 }
 
