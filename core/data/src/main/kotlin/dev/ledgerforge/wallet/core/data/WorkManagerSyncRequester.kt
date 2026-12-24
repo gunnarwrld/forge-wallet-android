@@ -6,10 +6,15 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequest
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.Operation
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.await
 import dev.ledgerforge.wallet.core.domain.model.SyncRequester
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -33,8 +38,43 @@ class WorkManagerSyncRequester
 
         /** Cancelling a run mid-request is safe: the row stays pending and the new run replays its key. */
         override suspend fun syncNow() {
-            workManager.enqueueUniqueWork(SYNC_WORK, ExistingWorkPolicy.REPLACE, syncRequest())
+            enqueueNow()
         }
+
+        /**
+         * Waits on the run it starts, not on a later one, and reads it only once it is stored. A run
+         * that ends in a retry goes back to ENQUEUED with a backoff, so it counts as not refreshed,
+         * like a failed enqueue, a failure, a run that disappears, or the timeout.
+         */
+        override suspend fun refreshBalances(): Boolean {
+            val request = syncRequest()
+            val enqueue = workManager.enqueueUniqueWork(SYNC_WORK, ExistingWorkPolicy.REPLACE, request)
+            val end =
+                withTimeoutOrNull(REFRESH_TIMEOUT_MS) {
+                    if (!enqueue.isStored()) return@withTimeoutOrNull null
+                    workManager.getWorkInfoByIdFlow(request.id).awaitEndOfRun { info ->
+                        info.state.isFinished || (info.state == WorkInfo.State.ENQUEUED && info.runAttemptCount > 0)
+                    }
+                }
+            return end?.state == WorkInfo.State.SUCCEEDED
+        }
+
+        private fun enqueueNow(): UUID {
+            val request = syncRequest()
+            workManager.enqueueUniqueWork(SYNC_WORK, ExistingWorkPolicy.REPLACE, request)
+            return request.id
+        }
+
+        /** True once the run is in WorkManager's database; false when the enqueue failed. */
+        private suspend fun Operation.isStored(): Boolean =
+            try {
+                await()
+                true
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (ignored: Exception) {
+                false
+            }
 
         private fun syncRequest(): OneTimeWorkRequest =
             OneTimeWorkRequestBuilder<SyncWorker>()
@@ -45,5 +85,8 @@ class WorkManagerSyncRequester
         companion object {
             const val SYNC_WORK = "wallet-sync"
             private const val BACKOFF_SECONDS = 10L
+
+            /** How long a refused send waits for fresh balances before it gives up for this tap. */
+            const val REFRESH_TIMEOUT_MS = 5_000L
         }
     }

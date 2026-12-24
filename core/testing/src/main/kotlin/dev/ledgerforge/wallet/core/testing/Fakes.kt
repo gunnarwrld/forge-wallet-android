@@ -33,6 +33,14 @@ class FakeWalletRepository : WalletRepository {
 
     private val queuedAt = mutableListOf<QueuedAt>()
 
+    /**
+     * True while the device's balance is behind the ledger (a top-up arrived behind the app):
+     * [queueTransfer] and [retryTransfer] are refused for funds. Only a refresh that
+     * [FakeSyncRequester.refreshBalances] completes clears it; [FakeSyncRequester.syncNow] only
+     * schedules a run, as on a device, so a caller that does not await the refresh stays refused.
+     */
+    var balanceStale = false
+
     /** Holds [queueTransfer] open until completed, to test what happens in the meantime. */
     var queueGate: CompletableDeferred<Unit>? = null
 
@@ -59,11 +67,12 @@ class FakeWalletRepository : WalletRepository {
         amount: Money,
     ): QueueResult {
         queueGate?.await()
-        if (nextQueueResult == QueueResult.Queued) {
+        val result = if (balanceStale) QueueResult.InsufficientFunds else nextQueueResult
+        if (result == QueueResult.Queued) {
             queued += QueuedTransfer(source, destination, amount)
             queuedAt += QueuedAt(source, destination, amount, currentTimeMillis())
         }
-        return nextQueueResult
+        return result
     }
 
     override suspend fun findRecentSame(
@@ -86,7 +95,7 @@ class FakeWalletRepository : WalletRepository {
     override suspend fun retryTransfer(failedId: String): RetryResult {
         retried += failedId
         retryGate?.await()
-        return retryResult
+        return if (balanceStale) RetryResult.InsufficientFunds else retryResult
     }
 
     override suspend fun dismissTransfer(failedId: String) {
@@ -107,9 +116,16 @@ class FakeWalletRepository : WalletRepository {
     )
 }
 
-class FakeSyncRequester : SyncRequester {
+/** Pass the [repository] whose stale balance a completed [refreshBalances] should clear. */
+class FakeSyncRequester(
+    private val repository: FakeWalletRepository? = null,
+) : SyncRequester {
     var requests = 0
     var immediateRequests = 0
+    var refreshes = 0
+
+    /** False models a refresh that does not finish in time: offline, or the ledger is slow. */
+    var refreshCompletes = true
 
     override suspend fun requestSync() {
         requests++
@@ -117,5 +133,12 @@ class FakeSyncRequester : SyncRequester {
 
     override suspend fun syncNow() {
         immediateRequests++
+    }
+
+    override suspend fun refreshBalances(): Boolean {
+        refreshes++
+        if (!refreshCompletes) return false
+        repository?.balanceStale = false
+        return true
     }
 }
