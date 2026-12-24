@@ -26,7 +26,7 @@ class SendMoneyTest {
     private val carol = wallet("carol", sek)
 
     private val repository = FakeWalletRepository()
-    private val sync = FakeSyncRequester()
+    private val sync = FakeSyncRequester(repository)
     private var now = Instant.parse("2026-12-22T12:00:00Z")
     private val clock =
         object : Clock() {
@@ -80,15 +80,38 @@ class SendMoneyTest {
         }
 
     @Test
-    fun `a funds refusal refreshes once and stays refused when still short`() =
+    fun `a funds refusal refreshes once and stays refused when the fresh balance is still short`() =
         runTest {
             repository.nextQueueResult = QueueResult.InsufficientFunds
 
             assertEquals(SendResult.InsufficientFunds, sendMoney(alice, bob, Money(100, sek)))
 
             assertEquals(emptyList(), repository.queued)
-            assertEquals(1, sync.immediateRequests)
+            assertEquals(1, sync.refreshes)
             assertEquals(0, sync.requests)
+        }
+
+    @Test
+    fun `a funds refusal stays refused when the refresh does not finish in time`() =
+        runTest {
+            repository.balanceStale = true
+            sync.refreshCompletes = false
+
+            assertEquals(SendResult.InsufficientFunds, sendMoney(alice, bob, Money(100, sek)))
+
+            assertEquals(emptyList(), repository.queued)
+            assertEquals(1, sync.refreshes)
+            assertEquals(0, sync.requests)
+        }
+
+    @Test
+    fun `a possible duplicate is reported before any funds refresh`() =
+        runTest {
+            sendMoney(alice, bob, Money(1_250, sek))
+            repository.balanceStale = true
+
+            assertEquals(SendResult.PossibleDuplicate, sendMoney(alice, bob, Money(1_250, sek)))
+            assertEquals(0, sync.refreshes)
         }
 
     @Test
@@ -144,14 +167,14 @@ class SendMoneyTest {
         }
 
     @Test
-    fun `a funds refusal refreshes and queues when the balance then covers it`() =
+    fun `a funds refusal waits for the refresh and queues when the fresh balance covers it`() =
         runTest {
-            repository.queueFundsRefusals = 1
+            repository.balanceStale = true
 
             assertEquals(SendResult.Queued, sendMoney(alice, bob, Money(100, sek)))
 
             assertEquals(listOf(QueuedTransfer(alice.id, bob.id, Money(100, sek))), repository.queued)
-            assertEquals(1, sync.immediateRequests)
+            assertEquals(1, sync.refreshes)
             assertEquals(1, sync.requests)
         }
 

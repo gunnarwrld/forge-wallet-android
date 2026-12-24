@@ -7,7 +7,8 @@ import javax.inject.Inject
 
 /**
  * Queues a refused transfer again under a new key, then asks for a sync.
- * A local funds refusal refreshes balances once and tries again. The refused attempt
+ * A local funds refusal refreshes balances once, waits for that refresh, and only then tries
+ * again; if the refresh does not finish in time, the retry stays refused. The refused attempt
  * leaves the failed row in place and inserts nothing, so the next call checks funds
  * again and does not reuse the refused key.
  */
@@ -23,7 +24,7 @@ class RetryTransfer
                 if (first == RetryResult.Queued) sync.requestSync()
                 return first
             }
-            sync.syncNow()
+            if (!sync.refreshBalances()) return first
             return repository.retryTransfer(failedId).also { result ->
                 if (result == RetryResult.Queued) sync.requestSync()
             }
