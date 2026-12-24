@@ -1,5 +1,6 @@
 package dev.ledgerforge.wallet.core.domain.usecase
 
+import dev.ledgerforge.wallet.core.domain.model.AccountId
 import dev.ledgerforge.wallet.core.domain.model.QueueResult
 import dev.ledgerforge.wallet.core.domain.model.SyncRequester
 import dev.ledgerforge.wallet.core.domain.model.Wallet
@@ -23,7 +24,14 @@ enum class SendResult {
     PossibleDuplicate,
 }
 
-/** Validates a send, queues it on the device and asks for a sync. It never touches the network. */
+/**
+ * Validates a send, queues it on the device and asks for a sync. It never touches the network.
+ * A local funds refusal refreshes balances once, waits for that refresh, and only then tries the
+ * same send again, so a top-up that arrived behind the app can go through without leaving the
+ * send flow. If the refresh does not finish in time, the send stays refused and the refresh
+ * carries on for the next try. The refused attempt inserts nothing, so it does not consume an
+ * idempotency key.
+ */
 class SendMoney
     @Inject
     constructor(
@@ -47,11 +55,22 @@ class SendMoney
                 }
             if (rejection != null) return rejection
 
-            if (!confirmDuplicate && isRecentDuplicate(source, destination, amount)) {
+            if (!confirmDuplicate && isPossibleDuplicate(source.id, destination.id, amount)) {
                 return SendResult.PossibleDuplicate
             }
 
-            return when (repository.queueTransfer(source.id, destination.id, amount)) {
+            val first = attempt(source, destination, amount)
+            if (first != SendResult.InsufficientFunds) return first
+            if (!sync.refreshBalances()) return first
+            return attempt(source, destination, amount)
+        }
+
+        private suspend fun attempt(
+            source: Wallet,
+            destination: Wallet,
+            amount: Money,
+        ): SendResult =
+            when (repository.queueTransfer(source.id, destination.id, amount)) {
                 QueueResult.Queued -> {
                     sync.requestSync()
                     SendResult.Queued
@@ -61,15 +80,18 @@ class SendMoney
                     SendResult.InsufficientFunds
                 }
             }
-        }
 
-        private suspend fun isRecentDuplicate(
-            source: Wallet,
-            destination: Wallet,
+        /**
+         * True when the same amount to the same person was queued a moment ago. A screen that asks
+         * for a step-up (a fingerprint) calls this first, so it can ask about the duplicate before it.
+         */
+        suspend fun isPossibleDuplicate(
+            sourceId: AccountId,
+            destinationId: AccountId,
             amount: Money,
         ): Boolean {
             val since = clock.instant().minus(DUPLICATE_WINDOW)
-            return repository.findRecentSame(source.id, destination.id, amount, since)
+            return repository.findRecentSame(sourceId, destinationId, amount, since)
         }
 
         companion object {

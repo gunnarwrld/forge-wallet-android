@@ -59,4 +59,11 @@ interface SyncRequester {
 
     /** Starts over now, cutting any retry backoff short. For when the user asks for fresh data. */
     suspend fun syncNow()
+
+    /**
+     * Starts over now, like [syncNow], and waits a short while for that run to finish. True when it
+     * finished and the balances on the device are fresh; false when it failed or is still running
+     * (offline, or the ledger is slow). The run carries on either way.
+     */
+    suspend fun refreshBalances(): Boolean
 }

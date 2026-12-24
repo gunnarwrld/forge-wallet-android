@@ -1,15 +1,16 @@
 ---
-updated: 2026-11-29T13:56:00+01:00
-last_run: { task: T01, result: done }
+updated: 2026-12-24T11:30:00+01:00
+last_run: { task: T06, result: done }
 blocked: false
 blocker: ""
-next: T02
+next: T05
 ---
 ## Last run
-- Audited README.md, docs/plan-review.md, docs/verification.md, docs/adr/0001-exactly-once-payments.md, .github/workflows/ci.yml, and module sources.
-- Created PLAN.md with 9 scoped tasks (T01 marked done; T02–T09 covering review step, biometrics, auto-refresh on funds refusal, feature flags, screenshot/UI tests, docs, R8/CI, and device chaos/GIF).
-- Attempted `./gradlew ktlintCheck detekt unitTest --offline --continue`; skipped because no JDK (`java` / `JAVA_HOME`) is installed in this environment.
+- This branch carries the whole send stack on top of main (which already has T08, #15, and the duplicate-send prompt, #27): T04 balance refresh (#12), T02 review step and reducer (#7), T03 screen-lock confirmation (#13) and T06 screenshot and Compose UI tests (#14).
+- T04: a refused send or retry waits for the balance refresh (`SyncRequester.refreshBalances()`, up to 5 s) before trying once more.
+- T03: Confirm checks for a duplicate first, then asks for a biometric or the screen lock (PIN, pattern or password). A phone without a screen lock gets an error on the review step and cannot send.
+- T06: Roborazzi goldens for home, send, activity and the design system; Compose tests check that taps send the right intents.
 ## Notes for next run
-- T02 starts in `feature:send` (`SendViewModel.kt`, `SendScreen.kt`): introduce an explicit MVI reducer and a review step before queueing, keeping the double-tap guard intact.
-- Requires JDK 21+ to run Gradle tasks (`./gradlew ktlintCheck detekt lintDebug unitTest`).
-- Git worktree metadata points outside the sandbox, so commits may need to be made by the runner.
+- T05 (local FeatureFlags) is next.
+- Still open for T09 (device run): a phone on API 26-29 with only a PIN, a phone on API 30+ with no screen lock, and a rotation while the prompt is shown.
+- Goldens are exact-pixel and were recorded on Linux; record them on the CI runner (or set a small tolerance) before re-recording on another host.
