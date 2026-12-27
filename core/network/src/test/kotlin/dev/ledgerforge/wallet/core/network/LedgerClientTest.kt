@@ -134,6 +134,17 @@ class LedgerClientTest {
         }
 
     @Test
+    fun `a 201 without a usable transfer id retries until a valid receipt arrives`() =
+        runTest {
+            listOf("", "   ").forEach { blank ->
+                server.enqueue(receipt(transferId = blank))
+                assertEquals(TransferOutcome.RetryLater, client.submitTransfer("sample-retry", request))
+            }
+            server.enqueue(receipt(transferId = "transfer-9"))
+            assertEquals(TransferOutcome.Settled("transfer-9"), client.submitTransfer("sample-retry", request))
+        }
+
+    @Test
     fun `a 201 with an unreadable body retries`() =
         runTest {
             server.enqueue(
@@ -194,6 +205,15 @@ class LedgerClientTest {
             call.cancel()
 
             assertFailsWith<CancellationException> { call.await() }
+        }
+
+    @Test
+    fun `a balance for another account cannot complete the requested snapshot`() =
+        runTest {
+            server.enqueue(json("[]"))
+            server.enqueue(json(ALICE))
+
+            assertEquals(SnapshotOutcome.RetryLater, client.fetchSnapshot("bob"))
         }
 
     @Test

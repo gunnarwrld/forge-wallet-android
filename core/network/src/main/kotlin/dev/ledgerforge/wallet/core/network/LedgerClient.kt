@@ -55,7 +55,7 @@ class LedgerClient
                 val response = api.postTransfer(idempotencyKey, request)
                 val receipt = response.body()
                 when {
-                    response.code() == HTTP_CREATED && receipt != null -> {
+                    response.code() == HTTP_CREATED && receipt != null && receipt.transferId.isNotBlank() -> {
                         TransferOutcome.Settled(receipt.transferId)
                     }
 
@@ -89,7 +89,12 @@ class LedgerClient
                     statement.toFailedSnapshot()
                 } else {
                     val account = api.getAccount(accountId)
-                    account.body()?.let { SnapshotOutcome.Fetched(it, lines) } ?: account.toFailedSnapshot()
+                    val balance = account.body()
+                    when {
+                        balance == null -> account.toFailedSnapshot()
+                        balance.id != accountId -> SnapshotOutcome.RetryLater
+                        else -> SnapshotOutcome.Fetched(balance, lines)
+                    }
                 }
             } catch (_: IOException) {
                 SnapshotOutcome.RetryLater
