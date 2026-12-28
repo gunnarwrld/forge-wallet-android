@@ -60,7 +60,7 @@ fun HomeScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun HomeContent(
+internal fun HomeContent(
     state: HomeUiState,
     onIntent: (HomeIntent) -> Unit,
     onSendClick: () -> Unit,

@@ -69,7 +69,7 @@ fun SendScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SendContent(
+internal fun SendContent(
     state: SendUiState,
     onIntent: (SendIntent) -> Unit,
     onCancel: () -> Unit,

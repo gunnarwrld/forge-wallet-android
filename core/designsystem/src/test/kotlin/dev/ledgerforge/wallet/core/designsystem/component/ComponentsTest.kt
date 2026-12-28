@@ -5,6 +5,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -69,5 +71,15 @@ class ComponentsTest {
             .performClick()
 
         assertEquals(0, presses)
+    }
+
+    @Test
+    fun `a section header is a heading and its action is a button`() {
+        composeRule.setContent {
+            ForgeTheme { SectionHeader(title = "Activity", actionLabel = "See all") }
+        }
+
+        composeRule.onNode(hasText("Activity") and isHeading()).assertIsDisplayed()
+        composeRule.onNodeWithText("See all").assertHasClickAction()
     }
 }

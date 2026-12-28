@@ -47,7 +47,7 @@ fun ActivityScreen(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ActivityContent(
+internal fun ActivityContent(
     state: ActivityUiState,
     onIntent: (ActivityIntent) -> Unit,
     onBack: () -> Unit,
