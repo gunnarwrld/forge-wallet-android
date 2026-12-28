@@ -12,14 +12,18 @@ import androidx.work.Worker
 import androidx.work.WorkerFactory
 import androidx.work.WorkerParameters
 import androidx.work.testing.WorkManagerTestInitHelper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
@@ -27,6 +31,7 @@ class WorkManagerSyncRequesterTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val started = CountDownLatch(1)
     private val release = CountDownLatch(1)
+    private var runResult: ListenableWorker.Result = ListenableWorker.Result.success()
     private lateinit var workManager: WorkManager
     private lateinit var requester: WorkManagerSyncRequester
 
@@ -38,7 +43,7 @@ class WorkManagerSyncRequesterTest {
         override fun doWork(): Result {
             started.countDown()
             release.await(10, TimeUnit.SECONDS)
-            return Result.success()
+            return runResult
         }
     }
 
@@ -64,6 +69,15 @@ class WorkManagerSyncRequesterTest {
     }
 
     private fun infos(): List<WorkInfo> = workManager.getWorkInfosForUniqueWork(WorkManagerSyncRequester.SYNC_WORK).get()
+
+    /** The run a refresh started from another thread, once it is there. */
+    private fun awaitSingleRun(): UUID {
+        repeat(200) {
+            infos().singleOrNull()?.let { return it.id }
+            Thread.sleep(25)
+        }
+        error("the refresh never started a run")
+    }
 
     @Test
     fun `a request waits for a network`() =
@@ -115,5 +129,42 @@ class WorkManagerSyncRequesterTest {
             val current = infos().single()
             assertTrue(current.id != waiting, "the waiting run, and any backoff it has, should be gone")
             assertEquals(WorkInfo.State.ENQUEUED, current.state)
+        }
+
+    @Test
+    fun `a refresh is true once the run it started succeeds`() =
+        runBlocking {
+            val refreshed = async(Dispatchers.Default) { requester.refreshBalances() }
+            val run = awaitSingleRun()
+
+            WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(run)
+            assertTrue(started.await(10, TimeUnit.SECONDS), "the run never started")
+            release.countDown()
+
+            assertTrue(refreshed.await(), "the balances were refreshed")
+        }
+
+    @Test
+    fun `a refresh is false when the run it started has to retry`() =
+        runBlocking {
+            runResult = ListenableWorker.Result.retry()
+            release.countDown()
+            val refreshed = async(Dispatchers.Default) { requester.refreshBalances() }
+            val run = awaitSingleRun()
+
+            WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(run)
+
+            assertFalse(refreshed.await(), "a run that retries has not refreshed anything")
+        }
+
+    @Test
+    fun `a refresh gives up after the timeout and leaves the run waiting for a network`() =
+        runBlocking {
+            val startedAt = System.nanoTime()
+            assertFalse(requester.refreshBalances())
+            val waitedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+
+            assertTrue(waitedMs >= WorkManagerSyncRequester.REFRESH_TIMEOUT_MS, "gave up after $waitedMs ms, before the timeout")
+            assertEquals(WorkInfo.State.ENQUEUED, infos().single().state, "the run carries on for the next try")
         }
 }

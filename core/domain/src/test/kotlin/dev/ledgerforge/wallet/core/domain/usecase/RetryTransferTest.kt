@@ -9,7 +9,7 @@ import kotlin.test.assertEquals
 
 class RetryTransferTest {
     private val repository = FakeWalletRepository()
-    private val sync = FakeSyncRequester()
+    private val sync = FakeSyncRequester(repository)
     private val retryTransfer = RetryTransfer(repository, sync)
 
     @Test
@@ -24,13 +24,51 @@ class RetryTransferTest {
         }
 
     @Test
-    fun `a retry that was not queued does not sync`() =
+    fun `nothing left to retry does not sync`() =
         runTest {
-            listOf(RetryResult.InsufficientFunds, RetryResult.NothingToRetry).forEach { result ->
-                repository.retryResult = result
-                assertEquals(result, retryTransfer("failed-1"))
-            }
+            repository.retryResult = RetryResult.NothingToRetry
 
+            assertEquals(RetryResult.NothingToRetry, retryTransfer("failed-1"))
+
+            assertEquals(listOf("failed-1"), repository.retried)
+            assertEquals(0, sync.requests)
+            assertEquals(0, sync.refreshes)
+        }
+
+    @Test
+    fun `a funds refusal refreshes once and stays refused when the fresh balance is still short`() =
+        runTest {
+            repository.retryResult = RetryResult.InsufficientFunds
+
+            assertEquals(RetryResult.InsufficientFunds, retryTransfer("failed-1"))
+
+            assertEquals(listOf("failed-1", "failed-1"), repository.retried)
+            assertEquals(1, sync.refreshes)
+            assertEquals(0, sync.requests)
+        }
+
+    @Test
+    fun `a funds refusal waits for the refresh and queues when the fresh balance covers it`() =
+        runTest {
+            repository.balanceStale = true
+
+            assertEquals(RetryResult.Queued, retryTransfer("failed-1"))
+
+            assertEquals(listOf("failed-1", "failed-1"), repository.retried)
+            assertEquals(1, sync.refreshes)
+            assertEquals(1, sync.requests)
+        }
+
+    @Test
+    fun `a funds refusal stays refused without a second try when the refresh does not finish in time`() =
+        runTest {
+            repository.balanceStale = true
+            sync.refreshCompletes = false
+
+            assertEquals(RetryResult.InsufficientFunds, retryTransfer("failed-1"))
+
+            assertEquals(listOf("failed-1"), repository.retried)
+            assertEquals(1, sync.refreshes)
             assertEquals(0, sync.requests)
         }
 }
