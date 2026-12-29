@@ -145,6 +145,35 @@ class LedgerClientTest {
         }
 
     @Test
+    fun `a 201 with a missing transfer id retries`() =
+        runTest {
+            server.enqueue(
+                MockResponse
+                    .Builder()
+                    .code(201)
+                    .addHeader("Content-Type", "application/json")
+                    .body("""{"journalEntryId":"journal-1","amountMinor":1250}""")
+                    .build(),
+            )
+
+            assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+        }
+
+    @Test
+    fun `a 201 with an empty body retries`() =
+        runTest {
+            server.enqueue(
+                MockResponse
+                    .Builder()
+                    .code(201)
+                    .addHeader("Content-Type", "application/json")
+                    .build(),
+            )
+
+            assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+        }
+
+    @Test
     fun `a 201 with an unreadable body retries`() =
         runTest {
             server.enqueue(
@@ -211,6 +240,45 @@ class LedgerClientTest {
     fun `a balance for another account cannot complete the requested snapshot`() =
         runTest {
             server.enqueue(json("[]"))
+            server.enqueue(json(ALICE))
+
+            assertEquals(SnapshotOutcome.RetryLater, client.fetchSnapshot("bob"))
+        }
+
+    @Test
+    fun `a mismatched snapshot retries until the matching account arrives`() =
+        runTest {
+            server.enqueue(json("[]"))
+            server.enqueue(json(ALICE))
+            assertEquals(SnapshotOutcome.RetryLater, client.fetchSnapshot("bob"))
+
+            server.enqueue(json("""[$OPENING_LINE]"""))
+            server.enqueue(json(BOB))
+            val outcome = client.fetchSnapshot("bob")
+
+            val fetched = outcome as SnapshotOutcome.Fetched
+            assertEquals(AccountDto("bob", "Bob", "SEK", 100), fetched.account)
+            assertEquals(
+                listOf(StatementLineDto("journal-1", "OPENING_BALANCE", null, "2026-11-04T21:11:13.477475Z", 1_000, "SEK")),
+                fetched.statement,
+            )
+        }
+
+    @Test
+    fun `a statement redirected to another account cannot complete the requested snapshot`() =
+        runTest {
+            server.enqueue(redirect("/api/v1/accounts/alice/statement"))
+            server.enqueue(json("""[$OPENING_LINE]"""))
+            server.enqueue(json(BOB))
+
+            assertEquals(SnapshotOutcome.RetryLater, client.fetchSnapshot("bob"))
+        }
+
+    @Test
+    fun `a balance redirected to another account cannot complete the requested snapshot`() =
+        runTest {
+            server.enqueue(json("[]"))
+            server.enqueue(redirect("/api/v1/accounts/alice"))
             server.enqueue(json(ALICE))
 
             assertEquals(SnapshotOutcome.RetryLater, client.fetchSnapshot("bob"))
@@ -319,10 +387,20 @@ class LedgerClientTest {
             .body(body)
             .build()
 
+    private fun redirect(path: String) =
+        MockResponse
+            .Builder()
+            .code(302)
+            .addHeader("Location", server.url(path).toString())
+            .build()
+
     private companion object {
         const val ALICE =
             """{"id":"alice","name":"Alice","currencyCode":"SEK","kind":"CUSTOMER_WALLET",""" +
                 """"balanceMinor":900,"createdAt":"2026-11-04T21:11:13.249224Z"}"""
+        const val BOB =
+            """{"id":"bob","name":"Bob","currencyCode":"SEK","kind":"CUSTOMER_WALLET",""" +
+                """"balanceMinor":100,"createdAt":"2026-11-04T21:11:13.249224Z"}"""
         const val OPENING_LINE =
             """{"journalEntryId":"journal-1","entryType":"OPENING_BALANCE","referenceId":null,"postedAt":"2026-11-04T21:11:13.477475Z",""" +
                 """"side":"CREDIT","amountMinor":1000,"signedAmountMinor":1000,"currencyCode":"SEK"}"""
