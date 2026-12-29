@@ -55,7 +55,7 @@ class LedgerClient
                 val response = api.postTransfer(idempotencyKey, request)
                 val receipt = response.body()
                 when {
-                    response.code() == HTTP_CREATED && receipt != null -> {
+                    response.code() == HTTP_CREATED && receipt != null && receipt.transferId.isNotBlank() -> {
                         TransferOutcome.Settled(receipt.transferId)
                     }
 
@@ -87,9 +87,17 @@ class LedgerClient
                 val lines = statement.body()
                 if (lines == null) {
                     statement.toFailedSnapshot()
+                } else if (!statement.belongsTo(accountId, "statement")) {
+                    SnapshotOutcome.RetryLater
                 } else {
                     val account = api.getAccount(accountId)
-                    account.body()?.let { SnapshotOutcome.Fetched(it, lines) } ?: account.toFailedSnapshot()
+                    val balance = account.body()
+                    when {
+                        balance == null -> account.toFailedSnapshot()
+                        !account.belongsTo(accountId) -> SnapshotOutcome.RetryLater
+                        balance.id != accountId -> SnapshotOutcome.RetryLater
+                        else -> SnapshotOutcome.Fetched(balance, lines)
+                    }
                 }
             } catch (_: IOException) {
                 SnapshotOutcome.RetryLater
@@ -113,6 +121,24 @@ class LedgerClient
 
         private fun Response<*>.toFailedSnapshot(): SnapshotOutcome =
             if (code() == HTTP_NOT_FOUND && isLedgerProblem()) SnapshotOutcome.AccountGone else SnapshotOutcome.RetryLater
+
+        /** A redirect can land on another wallet. The body alone cannot prove whose statement this is. */
+        private fun Response<*>.belongsTo(
+            accountId: String,
+            suffix: String? = null,
+        ): Boolean {
+            val segments =
+                raw()
+                    .request.url.pathSegments
+                    .filter { it.isNotEmpty() }
+            val idIndex = segments.indexOfLast { it == "accounts" } + 1
+            if (idIndex <= 0 || idIndex >= segments.size || segments[idIndex] != accountId) return false
+            return if (suffix == null) {
+                idIndex == segments.lastIndex
+            } else {
+                idIndex + 1 == segments.lastIndex && segments[idIndex + 1] == suffix
+            }
+        }
 
         /** A proxy or captive portal can send any status, but it won't speak Ledger Forge's format. */
         private fun Response<*>.isLedgerProblem(): Boolean {
