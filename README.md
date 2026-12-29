@@ -177,4 +177,4 @@ at commit `619d586` each failed at least one test ([details](docs/verification.m
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
