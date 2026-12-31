@@ -13,6 +13,12 @@ import javax.inject.Inject
 enum class SendResult {
     Queued,
     InsufficientFunds,
+
+    /**
+     * Local funds check refused, and the refresh that would have confirmed the balance did not
+     * finish. Distinct from [InsufficientFunds] so the user is not told the money is missing.
+     */
+    InsufficientFundsUnrefreshed,
     AmountNotPositive,
     SameWallet,
     CurrencyMismatch,
@@ -28,9 +34,9 @@ enum class SendResult {
  * Validates a send, queues it on the device and asks for a sync. It never touches the network.
  * A local funds refusal refreshes balances once, waits for that refresh, and only then tries the
  * same send again, so a top-up that arrived behind the app can go through without leaving the
- * send flow. If the refresh does not finish in time, the send stays refused and the refresh
- * carries on for the next try. The refused attempt inserts nothing, so it does not consume an
- * idempotency key.
+ * send flow. If the refresh does not finish, the result is [SendResult.InsufficientFundsUnrefreshed]
+ * and the refresh carries on for the next try. The refused attempt inserts nothing, so it does
+ * not consume an idempotency key.
  */
 class SendMoney
     @Inject
@@ -61,7 +67,7 @@ class SendMoney
 
             val first = attempt(source, destination, amount)
             if (first != SendResult.InsufficientFunds) return first
-            if (!sync.refreshBalances()) return first
+            if (!sync.refreshBalances()) return SendResult.InsufficientFundsUnrefreshed
             return attempt(source, destination, amount)
         }
 

@@ -108,6 +108,7 @@ private fun ActivityMessage.text(): Int =
     when (this) {
         ActivityMessage.RetryQueued -> R.string.activity_retry_queued
         ActivityMessage.RetryNeedsFunds -> R.string.activity_retry_needs_funds
+        ActivityMessage.RetryNeedsFundsUnrefreshed -> R.string.activity_retry_needs_funds_unrefreshed
     }
 
 @Preview

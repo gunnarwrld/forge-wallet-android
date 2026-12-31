@@ -42,17 +42,28 @@ class WorkManagerSyncRequester
         }
 
         /**
-         * Waits on the run it starts, not on a later one, and reads it only once it is stored. A run
-         * that ends in a retry goes back to ENQUEUED with a backoff, so it counts as not refreshed,
-         * like a failed enqueue, a failure, a run that disappears, or the timeout.
+         * Waits on the run that will refresh balances, not on a later one, and reads it only once
+         * it is stored. A run already sending a payment is awaited, not replaced: cancelling it
+         * would cut that send short. A run that ends in a retry goes back to ENQUEUED with a
+         * backoff, so it counts as not refreshed, like a failed enqueue, a failure, a run that
+         * disappears, or the timeout.
          */
         override suspend fun refreshBalances(): Boolean {
-            val request = syncRequest()
-            val enqueue = workManager.enqueueUniqueWork(SYNC_WORK, ExistingWorkPolicy.REPLACE, request)
             val end =
                 withTimeoutOrNull(REFRESH_TIMEOUT_MS) {
-                    if (!enqueue.isStored()) return@withTimeoutOrNull null
-                    workManager.getWorkInfoByIdFlow(request.id).awaitEndOfRun { info ->
+                    val infos = workManager.getWorkInfosForUniqueWorkFlow(SYNC_WORK).first()
+                    val running = infos.firstOrNull { it.state == WorkInfo.State.RUNNING }
+                    val workId =
+                        if (running != null) {
+                            running.id
+                        } else {
+                            val request = syncRequest()
+                            val enqueue =
+                                workManager.enqueueUniqueWork(SYNC_WORK, ExistingWorkPolicy.REPLACE, request)
+                            if (!enqueue.isStored()) return@withTimeoutOrNull null
+                            request.id
+                        }
+                    workManager.getWorkInfoByIdFlow(workId).awaitEndOfRun { info ->
                         info.state.isFinished || (info.state == WorkInfo.State.ENQUEUED && info.runAttemptCount > 0)
                     }
                 }

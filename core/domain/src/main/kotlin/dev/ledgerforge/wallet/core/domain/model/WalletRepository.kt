@@ -49,6 +49,12 @@ enum class RetryResult {
     Queued,
     InsufficientFunds,
 
+    /**
+     * Local funds check refused, and the refresh that would have confirmed the balance did not
+     * finish. Distinct from [InsufficientFunds] so the user is not told the money is missing.
+     */
+    InsufficientFundsUnrefreshed,
+
     /** It was already retried or dismissed, or it never failed. A double tap lands here. */
     NothingToRetry,
 }

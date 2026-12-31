@@ -74,6 +74,21 @@ class ActivityViewModelTest {
         }
 
     @Test
+    fun `a retry after a refresh that did not finish says the balance could not be refreshed`() =
+        runTest {
+            repository.retryResult = RetryResult.InsufficientFunds
+            sync.refreshCompletes = false
+
+            viewModel.state.test {
+                awaitItem()
+
+                viewModel.onIntent(ActivityIntent.Retry("failed-1"))
+
+                assertEquals(ActivityMessage.RetryNeedsFundsUnrefreshed, expectMostRecentItem().message)
+            }
+        }
+
+    @Test
     fun `a double tap retries once`() =
         runTest {
             val gate = CompletableDeferred<Unit>()

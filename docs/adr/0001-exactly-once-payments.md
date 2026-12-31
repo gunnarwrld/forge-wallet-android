@@ -54,6 +54,27 @@ takes effect exactly once.
 6. **A user retry after a terminal failure is a new intent with a new key.** The failed row
    stays as history.
 
+## Balance refresh vs queueing
+
+A local funds refusal is not always the last word: a top-up can land on the ledger while the
+device still holds an old balance. `SendMoney` and `RetryTransfer` therefore refresh once,
+wait for that refresh, and only then check funds again.
+
+1. The available balance is the posted balance minus PENDING and SETTLED outbox rows. The
+   check and the insert run in one Room transaction.
+2. `applySnapshot` stores the new balance, the statement and the reconciled rows together, so
+   a concurrent send never sees a new balance with old statuses.
+3. A wallet with an unanswered row is not pulled, so a debit that may already be on the
+   ledger is not counted twice.
+4. A refused attempt inserts nothing, so it does not consume an idempotency key.
+5. Syncs share the unique work name `wallet-sync`. A refresh that finds a run already sending
+   a payment waits for that run instead of replacing it.
+
+PR #12 called `syncNow()` and immediately retried the funds check. `syncNow()` only enqueues
+work, so the second check still saw the stale balance. Waiting for the refresh is what makes
+the retry real. If the refresh does not finish, the user is told that the balance could not
+be refreshed, not that the funds are gone. The wait is five seconds.
+
 ## Consequences
 
 - If the process dies after the server commits, the next run re-POSTs the same key, gets the

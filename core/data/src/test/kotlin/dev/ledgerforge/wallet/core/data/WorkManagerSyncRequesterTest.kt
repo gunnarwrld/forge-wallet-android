@@ -158,6 +158,25 @@ class WorkManagerSyncRequesterTest {
         }
 
     @Test
+    fun `a refresh waits for a run that is already sending and does not replace it`() =
+        runBlocking {
+            requester.requestSync()
+            val running = infos().single().id
+            WorkManagerTestInitHelper.getTestDriver(context)!!.setAllConstraintsMet(running)
+            assertTrue(started.await(10, TimeUnit.SECONDS), "the first run never started")
+
+            val refreshed = async(Dispatchers.Default) { requester.refreshBalances() }
+            Thread.sleep(200)
+
+            val current = infos().single()
+            assertEquals(running, current.id, "a run that is already sending must not be cancelled")
+            assertEquals(WorkInfo.State.RUNNING, current.state)
+            release.countDown()
+
+            assertTrue(refreshed.await(), "the balances were refreshed by the run that was already going")
+        }
+
+    @Test
     fun `a refresh gives up after the timeout and leaves the run waiting for a network`() =
         runBlocking {
             val startedAt = System.nanoTime()
