@@ -6,6 +6,8 @@ plugins {
 
 android {
     namespace = "dev.ledgerforge.wallet.core.database"
+    // Room 2.8 exports schemas for instrumented tests, not for Robolectric unit tests.
+    sourceSets["test"].assets.srcDir("$projectDir/schemas")
 }
 
 dependencies {

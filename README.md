@@ -76,6 +76,8 @@ The phone delivers at least once and Ledger Forge applies at most once, so each 
 money exactly once. This relies on Ledger Forge keeping idempotency keys forever.
 [ADR 0001](docs/adr/0001-exactly-once-payments.md) covers the response rules, the failure cases,
 and the alternatives that were rejected.
+[ADR 0002](docs/adr/0002-local-schema-migrations.md) covers Room migrations: the outbox is never
+dropped, and every schema version stays in git.
 
 ```mermaid
 graph TD
