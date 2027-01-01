@@ -7,4 +7,7 @@
     <string name="activity_retry_queued">Queued again. It goes out as soon as you\'re online.</string>
     <string name="activity_retry_needs_funds">Not enough available to send it again.</string>
     <string name="activity_retry_needs_funds_unrefreshed">Not enough funds, and we could not refresh your balance. Connect and try again.</string>
+    <string name="activity_retry_unknown_account">This wallet is not on this device, so it cannot be sent again.</string>
+    <string name="activity_retry_transfer_limit">That amount is over the limit for one transfer.</string>
+    <string name="activity_retry_daily_limit">That amount is over the limit for the last 24 hours.</string>
 </resources>

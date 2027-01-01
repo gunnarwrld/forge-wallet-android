@@ -26,16 +26,48 @@ interface OutboxDao {
     suspend fun availableMinor(accountId: String): Long?
 
     /**
-     * Queues [row] only if the available balance covers it. The check and the insert are one
-     * transaction, so two sends at once can't both spend the same money.
+     * Queues [row] only if the amount is positive and the available balance covers it. The check
+     * and the insert are one transaction, so two sends at once can't both spend the same money.
+     * An unknown source is [EnqueueOutcome.UNKNOWN_ACCOUNT], not a funds refusal.
      */
     @Transaction
-    suspend fun enqueueIfFunded(row: OutboxEntity): Boolean {
-        val available = availableMinor(row.sourceAccountId) ?: return false
-        if (available < row.amountMinor) return false
+    suspend fun enqueue(
+        row: OutboxEntity,
+        perTransferMinor: Long = Long.MAX_VALUE,
+        rollingWindowMinor: Long = Long.MAX_VALUE,
+        windowStartEpochMs: Long = 0,
+    ): EnqueueOutcome {
+        if (row.amountMinor <= 0) return EnqueueOutcome.AMOUNT_NOT_POSITIVE
+        val available = availableMinor(row.sourceAccountId) ?: return EnqueueOutcome.UNKNOWN_ACCOUNT
+        if (available < row.amountMinor) return EnqueueOutcome.INSUFFICIENT_FUNDS
+        if (row.amountMinor > perTransferMinor) return EnqueueOutcome.EXCEEDS_TRANSFER_LIMIT
+        val already = queuedTotalSince(row.sourceAccountId, row.currencyCode, windowStartEpochMs)
+        if (Math.addExact(already, row.amountMinor) > rollingWindowMinor) return EnqueueOutcome.EXCEEDS_DAILY_LIMIT
         insert(row)
-        return true
+        return EnqueueOutcome.QUEUED
     }
+
+    /**
+     * Sum of live transfers for [accountId] in [currencyCode] queued at or after [sinceEpochMs].
+     * Failed and dismissed rows are ignored: no money moved.
+     */
+    @Query(
+        """
+        SELECT COALESCE(SUM(amount_minor), 0) FROM outbox
+         WHERE source_account_id = :accountId
+           AND currency_code = :currencyCode
+           AND created_at_epoch_ms >= :sinceEpochMs
+           AND status NOT IN ('FAILED', 'DISMISSED')
+        """,
+    )
+    suspend fun queuedTotalSince(
+        accountId: String,
+        currencyCode: String,
+        sinceEpochMs: Long,
+    ): Long
+
+    /** True when [enqueue] stored [row]. */
+    suspend fun enqueueIfFunded(row: OutboxEntity): Boolean = enqueue(row) == EnqueueOutcome.QUEUED
 
     /** The oldest pending row, skipping sources whose head row is waiting on a retry. */
     @Query(
@@ -136,6 +168,9 @@ interface OutboxDao {
         failedKey: String,
         newKey: String,
         createdAtEpochMs: Long,
+        perTransferMinor: Long = Long.MAX_VALUE,
+        rollingWindowMinor: Long = Long.MAX_VALUE,
+        windowStartEpochMs: Long = 0,
     ): RetryOutcome {
         val failed = getByKey(failedKey)
         if (failed == null || failed.status != OutboxStatus.FAILED) return RetryOutcome.NOTHING_TO_RETRY
@@ -148,9 +183,28 @@ interface OutboxDao {
                 currencyCode = failed.currencyCode,
                 createdAtEpochMs = createdAtEpochMs,
             )
-        if (!enqueueIfFunded(retry)) return RetryOutcome.INSUFFICIENT_FUNDS
-        dismissFailed(failedKey)
-        return RetryOutcome.QUEUED
+        when (enqueue(retry, perTransferMinor, rollingWindowMinor, windowStartEpochMs)) {
+            EnqueueOutcome.QUEUED -> {
+                dismissFailed(failedKey)
+                return RetryOutcome.QUEUED
+            }
+
+            EnqueueOutcome.UNKNOWN_ACCOUNT -> {
+                return RetryOutcome.UNKNOWN_ACCOUNT
+            }
+
+            EnqueueOutcome.EXCEEDS_TRANSFER_LIMIT -> {
+                return RetryOutcome.EXCEEDS_TRANSFER_LIMIT
+            }
+
+            EnqueueOutcome.EXCEEDS_DAILY_LIMIT -> {
+                return RetryOutcome.EXCEEDS_DAILY_LIMIT
+            }
+
+            EnqueueOutcome.INSUFFICIENT_FUNDS, EnqueueOutcome.AMOUNT_NOT_POSITIVE -> {
+                return RetryOutcome.INSUFFICIENT_FUNDS
+            }
+        }
     }
 
     /** Dismisses [key] if it failed. Any other row is left alone. */

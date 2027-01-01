@@ -1,5 +1,6 @@
 package dev.ledgerforge.wallet.core.domain.model
 
+import dev.ledgerforge.wallet.core.money.CurrencyCode
 import dev.ledgerforge.wallet.core.money.Money
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
@@ -28,6 +29,17 @@ interface WalletRepository {
     ): Boolean
 
     /**
+     * Sum of live transfers from [walletId] in [currency] queued at or after [since]. Failed and
+     * dismissed rows are left out. The enqueue transaction is the gate; this read is for callers
+     * that need the total.
+     */
+    suspend fun queuedTotalSince(
+        walletId: AccountId,
+        currency: CurrencyCode,
+        since: Instant,
+    ): Money
+
+    /**
      * Queues a refused transfer again, as a new intent under a new key, and dismisses the refused
      * one. Ledger Forge refused the old key for good: after a 409 it would refuse it forever.
      */
@@ -43,11 +55,17 @@ interface WalletRepository {
 enum class QueueResult {
     Queued,
     InsufficientFunds,
+    UnknownAccount,
+    ExceedsTransferLimit,
+    ExceedsDailyLimit,
 }
 
 enum class RetryResult {
     Queued,
     InsufficientFunds,
+    UnknownAccount,
+    ExceedsTransferLimit,
+    ExceedsDailyLimit,
 
     /**
      * Local funds check refused, and the refresh that would have confirmed the balance did not

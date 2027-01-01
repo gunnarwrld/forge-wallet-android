@@ -109,6 +109,9 @@ private fun ActivityMessage.text(): Int =
         ActivityMessage.RetryQueued -> R.string.activity_retry_queued
         ActivityMessage.RetryNeedsFunds -> R.string.activity_retry_needs_funds
         ActivityMessage.RetryNeedsFundsUnrefreshed -> R.string.activity_retry_needs_funds_unrefreshed
+        ActivityMessage.RetryUnknownAccount -> R.string.activity_retry_unknown_account
+        ActivityMessage.RetryExceedsTransferLimit -> R.string.activity_retry_transfer_limit
+        ActivityMessage.RetryExceedsDailyLimit -> R.string.activity_retry_daily_limit
     }
 
 @Preview

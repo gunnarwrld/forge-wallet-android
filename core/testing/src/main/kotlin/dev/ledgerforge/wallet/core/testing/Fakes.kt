@@ -7,6 +7,7 @@ import dev.ledgerforge.wallet.core.domain.model.RetryResult
 import dev.ledgerforge.wallet.core.domain.model.SyncRequester
 import dev.ledgerforge.wallet.core.domain.model.Wallet
 import dev.ledgerforge.wallet.core.domain.model.WalletRepository
+import dev.ledgerforge.wallet.core.money.CurrencyCode
 import dev.ledgerforge.wallet.core.money.Money
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.Flow
@@ -88,6 +89,19 @@ class FakeWalletRepository : WalletRepository {
                 it.amount == amount &&
                 it.atEpochMs >= sinceMs
         }
+    }
+
+    override suspend fun queuedTotalSince(
+        walletId: AccountId,
+        currency: CurrencyCode,
+        since: Instant,
+    ): Money {
+        val sinceMs = since.toEpochMilli()
+        val total =
+            queuedAt
+                .filter { it.source == walletId && it.amount.currency == currency && it.atEpochMs >= sinceMs }
+                .sumOf { it.amount.minor }
+        return Money(total, currency)
     }
 
     private fun currentTimeMillis(): Long = nowEpochMs ?: System.currentTimeMillis()

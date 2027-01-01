@@ -49,22 +49,22 @@ a retry never uses a new key, that no wallet can spend more than it has, and tha
 created or destroyed. The seed is fixed, so a failure can be replayed.
 
 To check that the tests can fail, [`scripts/mutation_check.py`](../scripts/mutation_check.py)
-introduces these bugs one at a time. With the app at commit `619d586`, every one failed tests:
+introduces these bugs one at a time. With the app at commit `12b2eff`, every one failed tests:
 
 | Bug introduced | Tests that failed |
 |---|---|
-| A new idempotency key on every attempt | 5 |
-| Giving up on a transient failure | 9 |
-| Never reconciling settled rows | 9 |
-| Pulling before pushing | 9 |
+| A new idempotency key on every attempt | 6 |
+| Giving up on a transient failure | 11 |
+| Never reconciling settled rows | 11 |
+| Pulling before pushing | 10 |
 | Pulling a wallet whose transfer has no answer | 2 |
 | `KEEP` instead of `APPEND_OR_REPLACE` during a run | 1 |
 | Treating any 4xx as a refusal, proxies included | 1 |
-| Removing the funds check when queueing | 3 |
+| Removing the funds check when queueing | 5 |
 | Retrying a row that didn't fail | 2 |
 | Retrying without checking funds again | 1 |
 | Retrying under the refused key | 2 |
-| Removing the double-tap guard | 2 |
+| Removing the double-tap guard | 3 |
 
 ## Minified release
 
@@ -82,6 +82,28 @@ members were dropped:
 kotlinx.serialization models. It does not keep Hilt or Room as a whole. The login-free check of
 the client is still `LedgerClientTest` against MockWebServer. That test does not run the minified
 process, and CI does not start an emulator.
+
+## Updating a dependency
+
+`gradle/verification-metadata.xml` holds the SHA-256 of every library and plugin the build
+downloads. Gradle stops when a download has another checksum, or none in the file. The checksums
+were recorded from the repositories in `settings.gradle.kts`, so they catch a file that changes
+later. They do not prove that the first download was good.
+
+Dependabot opens weekly pull requests for Gradle libraries and for the GitHub Actions, which are
+pinned by commit. A Gradle update is expected to fail CI until its checksums are added. On that branch:
+
+```bash
+./gradlew --write-verification-metadata sha256 ktlintCheck detekt lintDebug unitTest \
+  verifyRoborazziDebug assembleDebug checkReleaseKept -PledgerBaseUrl=https://example.com/
+```
+
+Read the diff before committing it: only the updated library and what it brings along should change.
+Old versions stay in the file until someone removes them.
+
+`aapt2` has a different jar for each operating system, and the command records only the one for the
+system it runs on. After an Android Gradle Plugin update, add the other two by hand from Google's
+Maven repository (`aapt2-<version>-linux.jar` and `-osx.jar`). CI runs on Linux and needs the first.
 
 ## Screenshots
 

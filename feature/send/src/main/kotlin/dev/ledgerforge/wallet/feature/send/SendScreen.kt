@@ -265,6 +265,9 @@ private fun SendError.message(): Int =
         SendError.AmountNotPositive -> R.string.send_error_not_positive
         SendError.InsufficientFunds -> R.string.send_error_funds
         SendError.InsufficientFundsUnrefreshed -> R.string.send_error_funds_unrefreshed
+        SendError.UnknownAccount -> R.string.send_error_unknown_account
+        SendError.ExceedsTransferLimit -> R.string.send_error_transfer_limit
+        SendError.ExceedsDailyLimit -> R.string.send_error_daily_limit
         SendError.SameWallet -> R.string.send_error_same_wallet
         SendError.CurrencyMismatch -> R.string.send_error_currency
         SendError.ScreenLockRequired -> R.string.send_error_screen_lock

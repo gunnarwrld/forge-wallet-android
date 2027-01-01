@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import dev.ledgerforge.wallet.core.database.AccountEntity
 import dev.ledgerforge.wallet.core.database.ForgeDatabase
 import dev.ledgerforge.wallet.core.domain.model.AccountId
+import dev.ledgerforge.wallet.core.domain.model.SendLimits
 import dev.ledgerforge.wallet.core.domain.model.Wallet
 import dev.ledgerforge.wallet.core.network.LedgerApiFactory
 import dev.ledgerforge.wallet.core.network.LedgerClient
@@ -53,6 +54,7 @@ internal class SyncHarness : Closeable {
                 database.pendingSetupDao(),
                 ledgerClient,
                 Clock.fixed(Instant.ofEpochSecond(2_000_000_000), ZoneOffset.UTC),
+                SendLimits.EXAMPLE,
             )
 
     fun newSynchronizer() =

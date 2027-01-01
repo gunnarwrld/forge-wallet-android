@@ -2,6 +2,7 @@ package dev.ledgerforge.wallet.core.domain.usecase
 
 import dev.ledgerforge.wallet.core.domain.model.AccountId
 import dev.ledgerforge.wallet.core.domain.model.QueueResult
+import dev.ledgerforge.wallet.core.domain.model.SendLimits
 import dev.ledgerforge.wallet.core.domain.model.SyncRequester
 import dev.ledgerforge.wallet.core.domain.model.Wallet
 import dev.ledgerforge.wallet.core.domain.model.WalletRepository
@@ -13,6 +14,9 @@ import javax.inject.Inject
 enum class SendResult {
     Queued,
     InsufficientFunds,
+    UnknownAccount,
+    ExceedsTransferLimit,
+    ExceedsDailyLimit,
 
     /**
      * Local funds check refused, and the refresh that would have confirmed the balance did not
@@ -44,6 +48,7 @@ class SendMoney
         private val repository: WalletRepository,
         private val sync: SyncRequester,
         private val clock: Clock,
+        private val limits: SendLimits = SendLimits.EXAMPLE,
     ) {
         suspend operator fun invoke(
             source: Wallet,
@@ -60,6 +65,9 @@ class SendMoney
                     else -> null
                 }
             if (rejection != null) return rejection
+
+            val limitRejection = limitRejection(source.id, amount)
+            if (limitRejection != null) return limitRejection
 
             if (!confirmDuplicate && isPossibleDuplicate(source.id, destination.id, amount)) {
                 return SendResult.PossibleDuplicate
@@ -85,7 +93,33 @@ class SendMoney
                 QueueResult.InsufficientFunds -> {
                     SendResult.InsufficientFunds
                 }
+
+                QueueResult.UnknownAccount -> {
+                    SendResult.UnknownAccount
+                }
+
+                QueueResult.ExceedsTransferLimit -> {
+                    SendResult.ExceedsTransferLimit
+                }
+
+                QueueResult.ExceedsDailyLimit -> {
+                    SendResult.ExceedsDailyLimit
+                }
             }
+
+        private suspend fun limitRejection(
+            sourceId: AccountId,
+            amount: Money,
+        ): SendResult? {
+            if (amount.minor > limits.perTransferMinor(amount.currency)) return SendResult.ExceedsTransferLimit
+            val since = clock.instant().minus(limits.window)
+            val already = repository.queuedTotalSince(sourceId, amount.currency, since)
+            return if (Math.addExact(already.minor, amount.minor) > limits.rollingWindowMinor(amount.currency)) {
+                SendResult.ExceedsDailyLimit
+            } else {
+                null
+            }
+        }
 
         /**
          * True when the same amount to the same person was queued a moment ago. A screen that asks

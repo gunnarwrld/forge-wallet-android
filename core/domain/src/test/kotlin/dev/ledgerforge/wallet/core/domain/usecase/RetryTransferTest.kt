@@ -36,6 +36,29 @@ class RetryTransferTest {
         }
 
     @Test
+    fun `a retry over the rolling limit does not refresh balances`() =
+        runTest {
+            repository.retryResult = RetryResult.ExceedsDailyLimit
+
+            assertEquals(RetryResult.ExceedsDailyLimit, retryTransfer("failed-1"))
+
+            assertEquals(listOf("failed-1"), repository.retried)
+            assertEquals(0, sync.refreshes)
+        }
+
+    @Test
+    fun `a missing source does not refresh balances`() =
+        runTest {
+            repository.retryResult = RetryResult.UnknownAccount
+
+            assertEquals(RetryResult.UnknownAccount, retryTransfer("failed-1"))
+
+            assertEquals(listOf("failed-1"), repository.retried)
+            assertEquals(0, sync.refreshes)
+            assertEquals(0, sync.requests)
+        }
+
+    @Test
     fun `a funds refusal refreshes once and stays refused when the fresh balance is still short`() =
         runTest {
             repository.retryResult = RetryResult.InsufficientFunds

@@ -48,9 +48,21 @@ enum class OutboxStatus {
     DISMISSED,
 }
 
+enum class EnqueueOutcome {
+    QUEUED,
+    INSUFFICIENT_FUNDS,
+    UNKNOWN_ACCOUNT,
+    AMOUNT_NOT_POSITIVE,
+    EXCEEDS_TRANSFER_LIMIT,
+    EXCEEDS_DAILY_LIMIT,
+}
+
 enum class RetryOutcome {
     QUEUED,
     INSUFFICIENT_FUNDS,
+    UNKNOWN_ACCOUNT,
+    EXCEEDS_TRANSFER_LIMIT,
+    EXCEEDS_DAILY_LIMIT,
     NOTHING_TO_RETRY,
 }
 

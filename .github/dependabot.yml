@@ -1,0 +1,28 @@
+version: 2
+updates:
+  # A Gradle update also needs new checksums: see "Updating a dependency" in docs/verification.md.
+  - package-ecosystem: gradle
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      androidx:
+        patterns: ["androidx.*"]
+      kotlin:
+        patterns: ["org.jetbrains.kotlin*", "com.google.devtools.ksp*"]
+      tests-and-quality:
+        patterns: ["junit*", "io.kotest*", "org.robolectric*", "io.github.takahirom.roborazzi*", "app.cash.turbine*", "dev.detekt*", "org.jlleitschuh.gradle*", "org.jetbrains.kotlinx.kover*"]
+    ignore:
+      # Drops Hilt modules when KSP tasks overlap (gradle/libs.versions.toml, google/ksp#3286).
+      - dependency-name: "com.google.devtools.ksp*"
+        versions: ["2.3.13"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      actions:
+        patterns: ["*"]
