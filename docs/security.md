@@ -16,7 +16,7 @@ A send still asks for a biometric or the device screen lock before it is queued.
 | MASVS-CRYPTO | partly | Release traffic uses TLS. The app does not encrypt local data at rest. |
 | MASVS-AUTH | partly | A transfer needs a biometric or the screen lock. There is no app login: the demo talks to a local Ledger Forge. |
 | MASVS-NETWORK | done | Release forbids cleartext. A release build also refuses a ledger URL that is not `https://`. Debug allows cleartext only to `10.0.2.2` and `localhost`. |
-| MASVS-PLATFORM | partly | Release `FLAG_SECURE` hides balances from capture and Recents. Debug does not. There is no extra WebView or exported component beyond the launcher activity. |
+| MASVS-PLATFORM | partly | Release `FLAG_SECURE` hides balances from capture and Recents. Debug does not. There is no WebView, and the app exports only its launcher activity. |
 | MASVS-CODE | partly | Release builds run R8 and resource shrinking. CI checks that the ledger API and Room database survived. |
 | MASVS-RESILIENCE | not done | No root detection, no tamper detection, no anti-debug. Out of scope for this demo. |
 | MASVS-PRIVACY | partly | The demo holds synthetic names and balances only. Release capture protection keeps those balances out of Recents. There is no analytics SDK. |
