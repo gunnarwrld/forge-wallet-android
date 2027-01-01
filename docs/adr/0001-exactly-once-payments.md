@@ -96,8 +96,8 @@ a retry after process death sends the same keys. The two accounts are written to
 one transaction, together with clearing those keys.
 
 The app sends `Idempotency-Key` on `POST /api/v1/accounts`. `FakeLedger` replays a repeated
-key. Whether the real ledger-api honours that header on account creation is not verified
-here.
+key. The real ledger-api ignores that header on account creation today, so a lost response
+there can still leave an unused account on the server. The wallet keeps one set either way.
 
 ## Consequences
 
