@@ -187,6 +187,23 @@ class SendViewModelTest {
         }
 
     @Test
+    fun `a missing source wallet is not shown as insufficient funds`() =
+        runTest {
+            viewModel.state.test {
+                awaitItem()
+                viewModel.onIntent(SendIntent.EditAmount("10"))
+                viewModel.onIntent(SendIntent.Review)
+                repository.nextQueueResult = QueueResult.UnknownAccount
+                viewModel.onIntent(SendIntent.Confirm)
+
+                val state = expectMostRecentItem()
+                assertEquals(SendError.UnknownAccount, state.error)
+                assertEquals(SendStep.Edit, state.step)
+            }
+            assertEquals(0, sync.refreshes)
+        }
+
+    @Test
     fun `a refusal after a refresh that did not finish says the balance could not be refreshed`() =
         runTest {
             sync.refreshCompletes = false

@@ -28,15 +28,19 @@ interface OutboxDao {
     /**
      * Queues [row] only if the amount is positive and the available balance covers it. The check
      * and the insert are one transaction, so two sends at once can't both spend the same money.
+     * An unknown source is [EnqueueOutcome.UNKNOWN_ACCOUNT], not a funds refusal.
      */
     @Transaction
-    suspend fun enqueueIfFunded(row: OutboxEntity): Boolean {
-        if (row.amountMinor <= 0) return false
-        val available = availableMinor(row.sourceAccountId) ?: return false
-        if (available < row.amountMinor) return false
+    suspend fun enqueue(row: OutboxEntity): EnqueueOutcome {
+        if (row.amountMinor <= 0) return EnqueueOutcome.AMOUNT_NOT_POSITIVE
+        val available = availableMinor(row.sourceAccountId) ?: return EnqueueOutcome.UNKNOWN_ACCOUNT
+        if (available < row.amountMinor) return EnqueueOutcome.INSUFFICIENT_FUNDS
         insert(row)
-        return true
+        return EnqueueOutcome.QUEUED
     }
+
+    /** True when [enqueue] stored [row]. */
+    suspend fun enqueueIfFunded(row: OutboxEntity): Boolean = enqueue(row) == EnqueueOutcome.QUEUED
 
     /** The oldest pending row, skipping sources whose head row is waiting on a retry. */
     @Query(
@@ -149,9 +153,15 @@ interface OutboxDao {
                 currencyCode = failed.currencyCode,
                 createdAtEpochMs = createdAtEpochMs,
             )
-        if (!enqueueIfFunded(retry)) return RetryOutcome.INSUFFICIENT_FUNDS
-        dismissFailed(failedKey)
-        return RetryOutcome.QUEUED
+        when (enqueue(retry)) {
+            EnqueueOutcome.QUEUED -> {
+                dismissFailed(failedKey)
+                return RetryOutcome.QUEUED
+            }
+            EnqueueOutcome.UNKNOWN_ACCOUNT -> return RetryOutcome.UNKNOWN_ACCOUNT
+            EnqueueOutcome.INSUFFICIENT_FUNDS, EnqueueOutcome.AMOUNT_NOT_POSITIVE ->
+                return RetryOutcome.INSUFFICIENT_FUNDS
+        }
     }
 
     /** Dismisses [key] if it failed. Any other row is left alone. */

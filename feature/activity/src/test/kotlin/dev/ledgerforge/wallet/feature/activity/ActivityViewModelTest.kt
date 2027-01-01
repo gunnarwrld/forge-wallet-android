@@ -74,6 +74,21 @@ class ActivityViewModelTest {
         }
 
     @Test
+    fun `a retry from a missing wallet is not shown as insufficient funds`() =
+        runTest {
+            repository.retryResult = RetryResult.UnknownAccount
+
+            viewModel.state.test {
+                awaitItem()
+
+                viewModel.onIntent(ActivityIntent.Retry("failed-1"))
+
+                assertEquals(ActivityMessage.RetryUnknownAccount, expectMostRecentItem().message)
+            }
+            assertEquals(0, sync.refreshes)
+        }
+
+    @Test
     fun `a retry after a refresh that did not finish says the balance could not be refreshed`() =
         runTest {
             repository.retryResult = RetryResult.InsufficientFunds

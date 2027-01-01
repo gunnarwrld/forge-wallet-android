@@ -91,6 +91,18 @@ class SendMoneyTest {
         }
 
     @Test
+    fun `a missing source does not refresh balances`() =
+        runTest {
+            repository.nextQueueResult = QueueResult.UnknownAccount
+
+            assertEquals(SendResult.UnknownAccount, sendMoney(alice, bob, Money(100, sek)))
+
+            assertEquals(emptyList(), repository.queued)
+            assertEquals(0, sync.refreshes)
+            assertEquals(0, sync.requests)
+        }
+
+    @Test
     fun `a funds refusal refreshes once and stays refused when the fresh balance is still short`() =
         runTest {
             repository.nextQueueResult = QueueResult.InsufficientFunds

@@ -43,11 +43,13 @@ interface WalletRepository {
 enum class QueueResult {
     Queued,
     InsufficientFunds,
+    UnknownAccount,
 }
 
 enum class RetryResult {
     Queued,
     InsufficientFunds,
+    UnknownAccount,
 
     /**
      * Local funds check refused, and the refresh that would have confirmed the balance did not

@@ -19,6 +19,7 @@
     <string name="send_error_not_positive">Enter an amount above zero.</string>
     <string name="send_error_funds">Not enough available in this wallet.</string>
     <string name="send_error_funds_unrefreshed">Not enough funds, and we could not refresh your balance. Connect and try again.</string>
+    <string name="send_error_unknown_account">This wallet is not on this device.</string>
     <string name="send_error_same_wallet">Choose two different wallets.</string>
     <string name="send_error_currency">Both wallets need to use the same currency.</string>
     <string name="send_error_screen_lock">Set up a screen lock (PIN, pattern or password) on this phone to send money.</string>

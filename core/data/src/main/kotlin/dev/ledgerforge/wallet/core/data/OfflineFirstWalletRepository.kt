@@ -4,6 +4,7 @@ import dev.ledgerforge.wallet.core.database.AccountDao
 import dev.ledgerforge.wallet.core.database.AccountEntity
 import dev.ledgerforge.wallet.core.database.ActivityDao
 import dev.ledgerforge.wallet.core.database.ActivityRow
+import dev.ledgerforge.wallet.core.database.EnqueueOutcome
 import dev.ledgerforge.wallet.core.database.OutboxDao
 import dev.ledgerforge.wallet.core.database.OutboxEntity
 import dev.ledgerforge.wallet.core.database.OutboxStatus
@@ -63,7 +64,11 @@ class OfflineFirstWalletRepository
                     currencyCode = amount.currency.code,
                     createdAtEpochMs = clock.millis(),
                 )
-            return if (outbox.enqueueIfFunded(row)) QueueResult.Queued else QueueResult.InsufficientFunds
+            return when (outbox.enqueue(row)) {
+                EnqueueOutcome.QUEUED -> QueueResult.Queued
+                EnqueueOutcome.UNKNOWN_ACCOUNT -> QueueResult.UnknownAccount
+                EnqueueOutcome.INSUFFICIENT_FUNDS, EnqueueOutcome.AMOUNT_NOT_POSITIVE -> QueueResult.InsufficientFunds
+            }
         }
 
         override suspend fun findRecentSame(
@@ -84,6 +89,7 @@ class OfflineFirstWalletRepository
             when (outbox.retryFailed(failedId, newKey = UUID.randomUUID().toString(), createdAtEpochMs = clock.millis())) {
                 RetryOutcome.QUEUED -> RetryResult.Queued
                 RetryOutcome.INSUFFICIENT_FUNDS -> RetryResult.InsufficientFunds
+                RetryOutcome.UNKNOWN_ACCOUNT -> RetryResult.UnknownAccount
                 RetryOutcome.NOTHING_TO_RETRY -> RetryResult.NothingToRetry
             }
 

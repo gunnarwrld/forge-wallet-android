@@ -64,6 +64,17 @@ class OutboxDaoTest {
         }
 
     @Test
+    fun `an unknown source is distinct from a short balance`() =
+        runTest {
+            assertEquals(EnqueueOutcome.UNKNOWN_ACCOUNT, outbox.enqueue(transfer("ghost", source = "ghost")))
+            assertEquals(EnqueueOutcome.INSUFFICIENT_FUNDS, outbox.enqueue(transfer("short", amountMinor = 1_001)))
+            assertEquals(EnqueueOutcome.QUEUED, outbox.enqueue(transfer("ok", amountMinor = 400)))
+
+            assertEquals("ok", outbox.nextPending()?.idempotencyKey)
+            assertEquals(600, outbox.availableMinor("alice"))
+        }
+
+    @Test
     fun `refuses a zero amount and leaves the available balance unchanged`() =
         runTest {
             assertFalse(outbox.enqueueIfFunded(transfer("k1", amountMinor = 0)))

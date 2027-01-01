@@ -13,6 +13,7 @@ import javax.inject.Inject
 enum class SendResult {
     Queued,
     InsufficientFunds,
+    UnknownAccount,
 
     /**
      * Local funds check refused, and the refresh that would have confirmed the balance did not
@@ -84,6 +85,10 @@ class SendMoney
 
                 QueueResult.InsufficientFunds -> {
                     SendResult.InsufficientFunds
+                }
+
+                QueueResult.UnknownAccount -> {
+                    SendResult.UnknownAccount
                 }
             }
 

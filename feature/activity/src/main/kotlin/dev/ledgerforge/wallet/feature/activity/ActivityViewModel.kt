@@ -25,6 +25,7 @@ enum class ActivityMessage {
     RetryQueued,
     RetryNeedsFunds,
     RetryNeedsFundsUnrefreshed,
+    RetryUnknownAccount,
 }
 
 sealed interface ActivityIntent {
@@ -72,6 +73,7 @@ class ActivityViewModel
                         RetryResult.Queued -> message.value = ActivityMessage.RetryQueued
                         RetryResult.InsufficientFunds -> message.value = ActivityMessage.RetryNeedsFunds
                         RetryResult.InsufficientFundsUnrefreshed -> message.value = ActivityMessage.RetryNeedsFundsUnrefreshed
+                        RetryResult.UnknownAccount -> message.value = ActivityMessage.RetryUnknownAccount
                         RetryResult.NothingToRetry -> Unit
                     }
                 } finally {

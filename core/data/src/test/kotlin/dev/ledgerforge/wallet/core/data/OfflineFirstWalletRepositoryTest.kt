@@ -54,6 +54,15 @@ class OfflineFirstWalletRepositoryTest {
         }
 
     @Test
+    fun `queueing from an unknown source is not insufficient funds`() =
+        runBlocking {
+            val bob = harness.addWallet("bob", 0)
+
+            assertEquals(QueueResult.UnknownAccount, harness.repository.queueTransfer(AccountId("ghost"), bob, Money(400, sek)))
+            assertEquals(emptyList(), harness.repository.observeActivity().first())
+        }
+
+    @Test
     fun `findRecentSame sees a transfer queued at the harness clock`() =
         runBlocking {
             val alice = harness.addWallet("alice", 1_000)
