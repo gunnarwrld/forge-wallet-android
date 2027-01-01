@@ -78,6 +78,8 @@ money exactly once. This relies on Ledger Forge keeping idempotency keys forever
 and the alternatives that were rejected.
 [ADR 0002](docs/adr/0002-local-schema-migrations.md) covers Room migrations: the outbox is never
 dropped, and every schema version stays in git.
+[ADR 0003](docs/adr/0003-send-limits.md) covers demo send limits. The figures there are examples,
+not a decision of the owner.
 
 ```mermaid
 graph TD

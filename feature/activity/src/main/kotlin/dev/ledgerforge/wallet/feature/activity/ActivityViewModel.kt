@@ -26,6 +26,8 @@ enum class ActivityMessage {
     RetryNeedsFunds,
     RetryNeedsFundsUnrefreshed,
     RetryUnknownAccount,
+    RetryExceedsTransferLimit,
+    RetryExceedsDailyLimit,
 }
 
 sealed interface ActivityIntent {
@@ -74,6 +76,8 @@ class ActivityViewModel
                         RetryResult.InsufficientFunds -> message.value = ActivityMessage.RetryNeedsFunds
                         RetryResult.InsufficientFundsUnrefreshed -> message.value = ActivityMessage.RetryNeedsFundsUnrefreshed
                         RetryResult.UnknownAccount -> message.value = ActivityMessage.RetryUnknownAccount
+                        RetryResult.ExceedsTransferLimit -> message.value = ActivityMessage.RetryExceedsTransferLimit
+                        RetryResult.ExceedsDailyLimit -> message.value = ActivityMessage.RetryExceedsDailyLimit
                         RetryResult.NothingToRetry -> Unit
                     }
                 } finally {

@@ -330,4 +330,56 @@ class OutboxDaoTest {
 
             assertTrue(outbox.findRecentSame("alice", "bob", 400, "SEK", sinceEpochMs = 5_000))
         }
+
+    @Test
+    fun `queued total ignores failed and dismissed rows and rows older than the window`() =
+        runTest {
+            outbox.enqueueIfFunded(transfer("old", amountMinor = 100, createdAt = 1_000))
+            outbox.enqueueIfFunded(transfer("live", amountMinor = 200, createdAt = 5_000))
+            failedRow(key = "failed", amountMinor = 300)
+            outbox.enqueueIfFunded(transfer("gone", amountMinor = 50, createdAt = 6_000))
+            outbox.markFailed(outbox.getByKey("gone")!!.seq, httpStatus = 422, detail = null)
+            outbox.dismissFailed("gone")
+
+            assertEquals(200, outbox.queuedTotalSince("alice", "SEK", sinceEpochMs = 5_000))
+        }
+
+    @Test
+    fun `enqueue refuses a transfer over the per-transfer cap and stores nothing`() =
+        runTest {
+            assertEquals(
+                EnqueueOutcome.EXCEEDS_TRANSFER_LIMIT,
+                outbox.enqueue(transfer("k1", amountMinor = 501), perTransferMinor = 500, rollingWindowMinor = 10_000, windowStartEpochMs = 0),
+            )
+            assertNull(outbox.nextPending())
+            assertEquals(1_000, outbox.availableMinor("alice"))
+        }
+
+    @Test
+    fun `enqueue refuses a second transfer that passes the rolling limit`() =
+        runTest {
+            assertEquals(
+                EnqueueOutcome.QUEUED,
+                outbox.enqueue(transfer("k1", amountMinor = 400, createdAt = 5_000), perTransferMinor = 500, rollingWindowMinor = 600, windowStartEpochMs = 0),
+            )
+            assertEquals(
+                EnqueueOutcome.EXCEEDS_DAILY_LIMIT,
+                outbox.enqueue(transfer("k2", amountMinor = 300, createdAt = 6_000), perTransferMinor = 500, rollingWindowMinor = 600, windowStartEpochMs = 0),
+            )
+            assertEquals("k1", outbox.nextPending()?.idempotencyKey)
+            assertEquals(600, outbox.availableMinor("alice"))
+        }
+
+    @Test
+    fun `a payment already waiting is kept when a later send is refused by the limits`() =
+        runTest {
+            outbox.insert(transfer("waiting", amountMinor = 100, createdAt = 1_000))
+
+            assertEquals(
+                EnqueueOutcome.EXCEEDS_TRANSFER_LIMIT,
+                outbox.enqueue(transfer("k2", amountMinor = 501), perTransferMinor = 500, rollingWindowMinor = 10_000, windowStartEpochMs = 0),
+            )
+            assertEquals("waiting", outbox.getByKey("waiting")?.idempotencyKey)
+            assertEquals(OutboxStatus.PENDING, outbox.getByKey("waiting")?.status)
+        }
 }

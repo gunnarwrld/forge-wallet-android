@@ -17,6 +17,7 @@ import dev.ledgerforge.wallet.core.domain.model.ActivityItem
 import dev.ledgerforge.wallet.core.domain.model.ActivityStatus
 import dev.ledgerforge.wallet.core.domain.model.QueueResult
 import dev.ledgerforge.wallet.core.domain.model.RetryResult
+import dev.ledgerforge.wallet.core.domain.model.SendLimits
 import dev.ledgerforge.wallet.core.domain.model.TransferFailure
 import dev.ledgerforge.wallet.core.domain.model.Wallet
 import dev.ledgerforge.wallet.core.domain.model.WalletRepository
@@ -44,6 +45,7 @@ class OfflineFirstWalletRepository
         private val pendingSetup: PendingSetupDao,
         private val ledger: LedgerClient,
         private val clock: Clock,
+        private val limits: SendLimits,
     ) : WalletRepository {
         override fun observeWallets(): Flow<List<Wallet>> = accounts.observeWallets().map { rows -> rows.map(WalletRow::toWallet) }
 
@@ -64,12 +66,20 @@ class OfflineFirstWalletRepository
                     currencyCode = amount.currency.code,
                     createdAtEpochMs = clock.millis(),
                 )
-            return when (outbox.enqueue(row)) {
+            return when (enqueue(row, amount.currency)) {
                 EnqueueOutcome.QUEUED -> QueueResult.Queued
                 EnqueueOutcome.UNKNOWN_ACCOUNT -> QueueResult.UnknownAccount
+                EnqueueOutcome.EXCEEDS_TRANSFER_LIMIT -> QueueResult.ExceedsTransferLimit
+                EnqueueOutcome.EXCEEDS_DAILY_LIMIT -> QueueResult.ExceedsDailyLimit
                 EnqueueOutcome.INSUFFICIENT_FUNDS, EnqueueOutcome.AMOUNT_NOT_POSITIVE -> QueueResult.InsufficientFunds
             }
         }
+
+        override suspend fun queuedTotalSince(
+            walletId: AccountId,
+            currency: CurrencyCode,
+            since: Instant,
+        ): Money = Money(outbox.queuedTotalSince(walletId.value, currency.code, since.toEpochMilli()), currency)
 
         override suspend fun findRecentSame(
             source: AccountId,
@@ -85,13 +95,41 @@ class OfflineFirstWalletRepository
                 sinceEpochMs = since.toEpochMilli(),
             )
 
-        override suspend fun retryTransfer(failedId: String): RetryResult =
-            when (outbox.retryFailed(failedId, newKey = UUID.randomUUID().toString(), createdAtEpochMs = clock.millis())) {
+        override suspend fun retryTransfer(failedId: String): RetryResult {
+            val failed = outbox.getByKey(failedId)
+            val currency = failed?.currencyCode?.let(CurrencyCode::parse)
+            val perTransferMinor = currency?.let(limits::perTransferMinor) ?: Long.MAX_VALUE
+            val rollingWindowMinor = currency?.let(limits::rollingWindowMinor) ?: Long.MAX_VALUE
+            return when (
+                outbox.retryFailed(
+                    failedId,
+                    newKey = UUID.randomUUID().toString(),
+                    createdAtEpochMs = clock.millis(),
+                    perTransferMinor = perTransferMinor,
+                    rollingWindowMinor = rollingWindowMinor,
+                    windowStartEpochMs = windowStartEpochMs(),
+                )
+            ) {
                 RetryOutcome.QUEUED -> RetryResult.Queued
                 RetryOutcome.INSUFFICIENT_FUNDS -> RetryResult.InsufficientFunds
                 RetryOutcome.UNKNOWN_ACCOUNT -> RetryResult.UnknownAccount
+                RetryOutcome.EXCEEDS_TRANSFER_LIMIT -> RetryResult.ExceedsTransferLimit
+                RetryOutcome.EXCEEDS_DAILY_LIMIT -> RetryResult.ExceedsDailyLimit
                 RetryOutcome.NOTHING_TO_RETRY -> RetryResult.NothingToRetry
             }
+        }
+
+        private suspend fun enqueue(
+            row: OutboxEntity,
+            currency: CurrencyCode,
+        ) = outbox.enqueue(
+            row,
+            perTransferMinor = limits.perTransferMinor(currency),
+            rollingWindowMinor = limits.rollingWindowMinor(currency),
+            windowStartEpochMs = windowStartEpochMs(),
+        )
+
+        private fun windowStartEpochMs(): Long = clock.millis() - limits.window.toMillis()
 
         override suspend fun dismissTransfer(failedId: String) = outbox.dismissFailed(failedId)
 

@@ -2,6 +2,7 @@ package dev.ledgerforge.wallet.core.domain.usecase
 
 import dev.ledgerforge.wallet.core.domain.model.AccountId
 import dev.ledgerforge.wallet.core.domain.model.QueueResult
+import dev.ledgerforge.wallet.core.domain.model.SendLimits
 import dev.ledgerforge.wallet.core.domain.model.SyncRequester
 import dev.ledgerforge.wallet.core.domain.model.Wallet
 import dev.ledgerforge.wallet.core.domain.model.WalletRepository
@@ -14,6 +15,8 @@ enum class SendResult {
     Queued,
     InsufficientFunds,
     UnknownAccount,
+    ExceedsTransferLimit,
+    ExceedsDailyLimit,
 
     /**
      * Local funds check refused, and the refresh that would have confirmed the balance did not
@@ -45,6 +48,7 @@ class SendMoney
         private val repository: WalletRepository,
         private val sync: SyncRequester,
         private val clock: Clock,
+        private val limits: SendLimits = SendLimits.EXAMPLE,
     ) {
         suspend operator fun invoke(
             source: Wallet,
@@ -61,6 +65,13 @@ class SendMoney
                     else -> null
                 }
             if (rejection != null) return rejection
+
+            if (amount.minor > limits.perTransferMinor(amount.currency)) return SendResult.ExceedsTransferLimit
+            val since = clock.instant().minus(limits.window)
+            val already = repository.queuedTotalSince(source.id, amount.currency, since)
+            if (Math.addExact(already.minor, amount.minor) > limits.rollingWindowMinor(amount.currency)) {
+                return SendResult.ExceedsDailyLimit
+            }
 
             if (!confirmDuplicate && isPossibleDuplicate(source.id, destination.id, amount)) {
                 return SendResult.PossibleDuplicate
@@ -89,6 +100,14 @@ class SendMoney
 
                 QueueResult.UnknownAccount -> {
                     SendResult.UnknownAccount
+                }
+
+                QueueResult.ExceedsTransferLimit -> {
+                    SendResult.ExceedsTransferLimit
+                }
+
+                QueueResult.ExceedsDailyLimit -> {
+                    SendResult.ExceedsDailyLimit
                 }
             }
 

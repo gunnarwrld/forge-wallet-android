@@ -2,6 +2,7 @@ package dev.ledgerforge.wallet.core.domain.usecase
 
 import dev.ledgerforge.wallet.core.domain.model.AccountId
 import dev.ledgerforge.wallet.core.domain.model.QueueResult
+import dev.ledgerforge.wallet.core.domain.model.SendLimits
 import dev.ledgerforge.wallet.core.domain.model.Wallet
 import dev.ledgerforge.wallet.core.money.CurrencyCode
 import dev.ledgerforge.wallet.core.money.Money
@@ -36,7 +37,8 @@ class SendMoneyTest {
 
             override fun withZone(zone: ZoneId) = this
         }
-    private val sendMoney = SendMoney(repository, sync, clock)
+    private val limits = SendLimits(perTransferMajor = 100, rollingWindowMajor = 150, window = Duration.ofHours(24))
+    private val sendMoney = SendMoney(repository, sync, clock, limits)
 
     @Before
     fun setUp() {
@@ -87,6 +89,45 @@ class SendMoneyTest {
 
             assertEquals(true, sendMoney.isPossibleDuplicate(alice.id, bob.id, Money(1_250, sek)))
             assertEquals(false, sendMoney.isPossibleDuplicate(alice.id, carol.id, Money(1_250, sek)))
+            assertEquals(1, repository.queued.size)
+        }
+
+    @Test
+    fun `a transfer at the per-transfer cap queues`() =
+        runTest {
+            assertEquals(SendResult.Queued, sendMoney(alice, bob, Money(10_000, sek)))
+            assertEquals(1, repository.queued.size)
+        }
+
+    @Test
+    fun `a transfer one minor unit over the per-transfer cap is refused`() =
+        runTest {
+            assertEquals(SendResult.ExceedsTransferLimit, sendMoney(alice, bob, Money(10_001, sek)))
+            assertEquals(emptyList(), repository.queued)
+            assertEquals(0, sync.requests)
+        }
+
+    @Test
+    fun `JPY and KWD caps use each currency exponent`() =
+        runTest {
+            val jpy = CurrencyCode.of("JPY")
+            val kwd = CurrencyCode.of("KWD")
+            val jpyAlice = wallet("jpy-alice", jpy)
+            val jpyBob = wallet("jpy-bob", jpy)
+            val kwdAlice = wallet("kwd-alice", kwd)
+            val kwdBob = wallet("kwd-bob", kwd)
+
+            assertEquals(SendResult.Queued, sendMoney(jpyAlice, jpyBob, Money(100, jpy)))
+            assertEquals(SendResult.ExceedsTransferLimit, sendMoney(jpyAlice, jpyBob, Money(101, jpy)))
+            assertEquals(SendResult.Queued, sendMoney(kwdAlice, kwdBob, Money(100_000, kwd)))
+            assertEquals(SendResult.ExceedsTransferLimit, sendMoney(kwdAlice, kwdBob, Money(100_001, kwd)))
+        }
+
+    @Test
+    fun `a second transfer that passes the rolling limit is refused`() =
+        runTest {
+            assertEquals(SendResult.Queued, sendMoney(alice, bob, Money(10_000, sek)))
+            assertEquals(SendResult.ExceedsDailyLimit, sendMoney(alice, carol, Money(5_001, sek)))
             assertEquals(1, repository.queued.size)
         }
 

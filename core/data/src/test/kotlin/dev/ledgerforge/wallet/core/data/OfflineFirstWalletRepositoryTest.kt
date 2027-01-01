@@ -63,6 +63,16 @@ class OfflineFirstWalletRepositoryTest {
         }
 
     @Test
+    fun `queueing over the example per-transfer cap is refused and stores nothing`() =
+        runBlocking {
+            val alice = harness.addWallet("alice", 1_000_000)
+            val bob = harness.addWallet("bob", 0)
+
+            assertEquals(QueueResult.ExceedsTransferLimit, harness.repository.queueTransfer(alice, bob, Money(500_001, sek)))
+            assertEquals(emptyList(), harness.repository.observeActivity().first())
+        }
+
+    @Test
     fun `findRecentSame sees a transfer queued at the harness clock`() =
         runBlocking {
             val alice = harness.addWallet("alice", 1_000)

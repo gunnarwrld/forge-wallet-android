@@ -47,6 +47,8 @@ enum class SendError {
     InsufficientFunds,
     InsufficientFundsUnrefreshed,
     UnknownAccount,
+    ExceedsTransferLimit,
+    ExceedsDailyLimit,
     SameWallet,
     CurrencyMismatch,
 
@@ -234,6 +236,8 @@ private fun SendResult.toSendError(): SendError? =
         SendResult.InsufficientFunds -> SendError.InsufficientFunds
         SendResult.InsufficientFundsUnrefreshed -> SendError.InsufficientFundsUnrefreshed
         SendResult.UnknownAccount -> SendError.UnknownAccount
+        SendResult.ExceedsTransferLimit -> SendError.ExceedsTransferLimit
+        SendResult.ExceedsDailyLimit -> SendError.ExceedsDailyLimit
         SendResult.AmountNotPositive -> SendError.AmountNotPositive
         SendResult.SameWallet -> SendError.SameWallet
         SendResult.CurrencyMismatch -> SendError.CurrencyMismatch
