@@ -66,12 +66,8 @@ class SendMoney
                 }
             if (rejection != null) return rejection
 
-            if (amount.minor > limits.perTransferMinor(amount.currency)) return SendResult.ExceedsTransferLimit
-            val since = clock.instant().minus(limits.window)
-            val already = repository.queuedTotalSince(source.id, amount.currency, since)
-            if (Math.addExact(already.minor, amount.minor) > limits.rollingWindowMinor(amount.currency)) {
-                return SendResult.ExceedsDailyLimit
-            }
+            val limitRejection = limitRejection(source.id, amount)
+            if (limitRejection != null) return limitRejection
 
             if (!confirmDuplicate && isPossibleDuplicate(source.id, destination.id, amount)) {
                 return SendResult.PossibleDuplicate
@@ -110,6 +106,20 @@ class SendMoney
                     SendResult.ExceedsDailyLimit
                 }
             }
+
+        private suspend fun limitRejection(
+            sourceId: AccountId,
+            amount: Money,
+        ): SendResult? {
+            if (amount.minor > limits.perTransferMinor(amount.currency)) return SendResult.ExceedsTransferLimit
+            val since = clock.instant().minus(limits.window)
+            val already = repository.queuedTotalSince(sourceId, amount.currency, since)
+            return if (Math.addExact(already.minor, amount.minor) > limits.rollingWindowMinor(amount.currency)) {
+                SendResult.ExceedsDailyLimit
+            } else {
+                null
+            }
+        }
 
         /**
          * True when the same amount to the same person was queued a moment ago. A screen that asks

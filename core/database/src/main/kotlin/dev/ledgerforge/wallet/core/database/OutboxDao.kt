@@ -188,11 +188,22 @@ interface OutboxDao {
                 dismissFailed(failedKey)
                 return RetryOutcome.QUEUED
             }
-            EnqueueOutcome.UNKNOWN_ACCOUNT -> return RetryOutcome.UNKNOWN_ACCOUNT
-            EnqueueOutcome.EXCEEDS_TRANSFER_LIMIT -> return RetryOutcome.EXCEEDS_TRANSFER_LIMIT
-            EnqueueOutcome.EXCEEDS_DAILY_LIMIT -> return RetryOutcome.EXCEEDS_DAILY_LIMIT
-            EnqueueOutcome.INSUFFICIENT_FUNDS, EnqueueOutcome.AMOUNT_NOT_POSITIVE ->
+
+            EnqueueOutcome.UNKNOWN_ACCOUNT -> {
+                return RetryOutcome.UNKNOWN_ACCOUNT
+            }
+
+            EnqueueOutcome.EXCEEDS_TRANSFER_LIMIT -> {
+                return RetryOutcome.EXCEEDS_TRANSFER_LIMIT
+            }
+
+            EnqueueOutcome.EXCEEDS_DAILY_LIMIT -> {
+                return RetryOutcome.EXCEEDS_DAILY_LIMIT
+            }
+
+            EnqueueOutcome.INSUFFICIENT_FUNDS, EnqueueOutcome.AMOUNT_NOT_POSITIVE -> {
                 return RetryOutcome.INSUFFICIENT_FUNDS
+            }
         }
     }
 

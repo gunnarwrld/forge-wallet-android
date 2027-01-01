@@ -1,6 +1,6 @@
 # ADR 0003: Demo send limits on the outbox enqueue path
 
-- Status: accepted
+- Status: proposed (the owner has not chosen the amounts)
 - Date: 2027-01-01
 
 ## Context

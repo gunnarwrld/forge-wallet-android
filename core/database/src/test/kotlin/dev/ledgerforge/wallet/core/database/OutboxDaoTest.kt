@@ -349,7 +349,12 @@ class OutboxDaoTest {
         runTest {
             assertEquals(
                 EnqueueOutcome.EXCEEDS_TRANSFER_LIMIT,
-                outbox.enqueue(transfer("k1", amountMinor = 501), perTransferMinor = 500, rollingWindowMinor = 10_000, windowStartEpochMs = 0),
+                outbox.enqueue(
+                    transfer("k1", amountMinor = 501),
+                    perTransferMinor = 500,
+                    rollingWindowMinor = 10_000,
+                    windowStartEpochMs = 0,
+                ),
             )
             assertNull(outbox.nextPending())
             assertEquals(1_000, outbox.availableMinor("alice"))
@@ -360,11 +365,21 @@ class OutboxDaoTest {
         runTest {
             assertEquals(
                 EnqueueOutcome.QUEUED,
-                outbox.enqueue(transfer("k1", amountMinor = 400, createdAt = 5_000), perTransferMinor = 500, rollingWindowMinor = 600, windowStartEpochMs = 0),
+                outbox.enqueue(
+                    transfer("k1", amountMinor = 400, createdAt = 5_000),
+                    perTransferMinor = 500,
+                    rollingWindowMinor = 600,
+                    windowStartEpochMs = 0,
+                ),
             )
             assertEquals(
                 EnqueueOutcome.EXCEEDS_DAILY_LIMIT,
-                outbox.enqueue(transfer("k2", amountMinor = 300, createdAt = 6_000), perTransferMinor = 500, rollingWindowMinor = 600, windowStartEpochMs = 0),
+                outbox.enqueue(
+                    transfer("k2", amountMinor = 300, createdAt = 6_000),
+                    perTransferMinor = 500,
+                    rollingWindowMinor = 600,
+                    windowStartEpochMs = 0,
+                ),
             )
             assertEquals("k1", outbox.nextPending()?.idempotencyKey)
             assertEquals(600, outbox.availableMinor("alice"))
@@ -377,7 +392,12 @@ class OutboxDaoTest {
 
             assertEquals(
                 EnqueueOutcome.EXCEEDS_TRANSFER_LIMIT,
-                outbox.enqueue(transfer("k2", amountMinor = 501), perTransferMinor = 500, rollingWindowMinor = 10_000, windowStartEpochMs = 0),
+                outbox.enqueue(
+                    transfer("k2", amountMinor = 501),
+                    perTransferMinor = 500,
+                    rollingWindowMinor = 10_000,
+                    windowStartEpochMs = 0,
+                ),
             )
             assertEquals("waiting", outbox.getByKey("waiting")?.idempotencyKey)
             assertEquals(OutboxStatus.PENDING, outbox.getByKey("waiting")?.status)
