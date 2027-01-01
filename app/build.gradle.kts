@@ -5,6 +5,11 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
+// The emulator's route to a Ledger Forge on this machine. For a deployed one, pass
+// -PledgerBaseUrl=https://example.com/ (it must end with a slash).
+val ledgerBaseUrl: Provider<String> =
+    providers.gradleProperty("ledgerBaseUrl").orElse("http://10.0.2.2:8080/")
+
 android {
     namespace = "dev.ledgerforge.wallet"
 
@@ -17,10 +22,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        // The emulator's route to a Ledger Forge on this machine. For a deployed one, pass
-        // -PledgerBaseUrl=https://example.com/ (it must end with a slash).
-        val ledgerBaseUrl = providers.gradleProperty("ledgerBaseUrl").getOrElse("http://10.0.2.2:8080/")
-        buildConfigField("String", "LEDGER_BASE_URL", "\"$ledgerBaseUrl\"")
+        buildConfigField("String", "LEDGER_BASE_URL", "\"${ledgerBaseUrl.get()}\"")
     }
 
     buildTypes {
@@ -66,6 +68,32 @@ abstract class CheckReleaseKeptTask : DefaultTask() {
     }
 }
 
+abstract class CheckReleaseUrlTask : DefaultTask() {
+    @get:Input
+    abstract val url: Property<String>
+
+    @TaskAction
+    fun check() {
+        if (!url.get().startsWith("https://")) {
+            throw GradleException("ledgerBaseUrl must be https for release")
+        }
+    }
+}
+
+val checkReleaseUrl =
+    tasks.register<CheckReleaseUrlTask>("checkReleaseUrl") {
+        group = "verification"
+        description = "Fails if a release would talk to a ledger without https."
+        url.set(ledgerBaseUrl)
+    }
+
+// Both outputs that can be shipped, the APK and the store bundle, wait for the check.
+tasks.configureEach {
+    if (name == "packageRelease" || name == "packageReleaseBundle") {
+        dependsOn(checkReleaseUrl)
+    }
+}
+
 tasks.register<CheckReleaseKeptTask>("checkReleaseKept") {
     group = "verification"
     description = "Fails if R8 removed the ledger API, the transfer DTOs, the application, or the Room database."
@@ -93,4 +121,6 @@ dependencies {
     implementation(projects.feature.home)
     implementation(projects.feature.send)
     ksp(libs.androidx.hilt.compiler)
+    testImplementation(libs.junit4)
+    testImplementation(libs.kotlin.test.junit)
 }

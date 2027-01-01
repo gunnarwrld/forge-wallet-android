@@ -265,6 +265,35 @@ class OutboxDaoTest {
         }
 
     @Test
+    fun `recordAttempt updates a pending row and leaves settled and failed rows alone`() =
+        runTest {
+            outbox.enqueueIfFunded(transfer("pending"))
+            val pending = outbox.nextPending()!!.seq
+            outbox.recordAttempt(pending, nowMs = 9_000, error = "HTTP_503")
+            val afterPending = outbox.get(pending)!!
+            assertEquals(1, afterPending.attemptCount)
+            assertEquals(9_000, afterPending.lastAttemptAtEpochMs)
+            assertEquals("HTTP_503", afterPending.lastError)
+
+            outbox.markSettled(pending, "transfer-1")
+            outbox.recordAttempt(pending, nowMs = 10_000, error = "NETWORK")
+            val settled = outbox.get(pending)!!
+            assertEquals(1, settled.attemptCount)
+            assertEquals(9_000, settled.lastAttemptAtEpochMs)
+            assertEquals("HTTP_503", settled.lastError)
+
+            outbox.enqueueIfFunded(transfer("failed"))
+            val failed = outbox.nextPending()!!.seq
+            outbox.recordAttempt(failed, nowMs = 8_000, error = "HTTP_401")
+            outbox.markFailed(failed, httpStatus = 422, detail = null)
+            outbox.recordAttempt(failed, nowMs = 11_000, error = "NETWORK")
+            val failedRow = outbox.get(failed)!!
+            assertEquals(1, failedRow.attemptCount)
+            assertEquals(8_000, failedRow.lastAttemptAtEpochMs)
+            assertEquals("HTTP_401", failedRow.lastError)
+        }
+
+    @Test
     fun `findRecentSame still matches a settled transfer`() =
         runTest {
             outbox.enqueueIfFunded(transfer("k1", amountMinor = 400, createdAt = 5_000))

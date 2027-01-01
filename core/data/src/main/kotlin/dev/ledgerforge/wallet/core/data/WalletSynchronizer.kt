@@ -12,14 +12,17 @@ import dev.ledgerforge.wallet.core.network.StatementLineDto
 import dev.ledgerforge.wallet.core.network.TransferOutcome
 import dev.ledgerforge.wallet.core.network.TransferRequestDto
 import java.net.HttpURLConnection.HTTP_CONFLICT
+import java.time.Clock
 import java.time.Instant
 import javax.inject.Inject
 
-enum class SyncResult {
-    Done,
+sealed interface SyncResult {
+    data object Done : SyncResult
 
     /** Something couldn't be confirmed. Run again later: the outbox makes that safe. */
-    RetryLater,
+    data class RetryLater(
+        val retryAfterSeconds: Long? = null,
+    ) : SyncResult
 }
 
 /** One sync: push the outbox, then pull every wallet. See ADR 0001. */
@@ -30,6 +33,7 @@ class WalletSynchronizer
         private val accounts: AccountDao,
         private val outbox: OutboxDao,
         private val syncDao: SyncDao,
+        private val clock: Clock,
     ) {
         /**
          * Push goes first, so a row whose response was lost gets its receipt before its debit can
@@ -38,14 +42,19 @@ class WalletSynchronizer
          * count it twice.
          */
         suspend fun sync(): SyncResult {
-            val unanswered = push()
-            val pulled = pull(accounts.ids() - unanswered)
-            return if (unanswered.isEmpty() && pulled) SyncResult.Done else SyncResult.RetryLater
+            val push = push()
+            val pulled = pull(accounts.ids() - push.unanswered)
+            return if (push.unanswered.isEmpty() && pulled) {
+                SyncResult.Done
+            } else {
+                SyncResult.RetryLater(push.retryAfterSeconds)
+            }
         }
 
         /** Returns the wallets with a row still waiting on an answer. */
-        private suspend fun push(): Set<String> {
+        private suspend fun push(): PushResult {
             val unanswered = mutableSetOf<String>()
+            var retryAfterSeconds: Long? = null
             while (true) {
                 // One row at a time, so a transfer queued during this loop goes out in this run.
                 val row = outbox.nextPending(unanswered) ?: break
@@ -58,13 +67,15 @@ class WalletSynchronizer
                         reject(row, outcome)
                     }
 
-                    TransferOutcome.RetryLater -> {
+                    is TransferOutcome.RetryLater -> {
                         // Later rows from this wallet wait, so its transfers post in the order they were sent.
+                        outbox.recordAttempt(row.seq, clock.millis(), outcome.reason)
                         unanswered += row.sourceAccountId
+                        retryAfterSeconds = maxRetryAfter(retryAfterSeconds, outcome.retryAfterSeconds)
                     }
                 }
             }
-            return unanswered
+            return PushResult(unanswered, retryAfterSeconds)
         }
 
         private suspend fun reject(
@@ -120,7 +131,22 @@ class WalletSynchronizer
                 postedAtEpochMs = Instant.parse(postedAt).toEpochMilli(),
             )
 
+        private data class PushResult(
+            val unanswered: Set<String>,
+            val retryAfterSeconds: Long?,
+        )
+
         private companion object {
             const val TAG = "WalletSynchronizer"
+
+            fun maxRetryAfter(
+                current: Long?,
+                next: Long?,
+            ): Long? =
+                when {
+                    next == null -> current
+                    current == null -> next
+                    else -> maxOf(current, next)
+                }
         }
     }

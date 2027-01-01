@@ -32,6 +32,7 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        applyCaptureProtection()
         requestLocalNetworkAccessForDebugBuild()
         lifecycleScope.launch {
             // Coming to the foreground is a good moment to send what's queued and refresh balances.

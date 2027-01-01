@@ -19,11 +19,11 @@ after the network came back with the app killed in between. Ledger Forge recorde
 </p>
 
 > **Status:** the payment path works end to end against a real Ledger Forge on an emulator, and
-> refused transfers can be retried or dismissed. It has not run on a physical device yet. The send
-> review step comes next, then biometric step-up and a demo GIF.
+> refused transfers can be retried or dismissed. A pending transfer that keeps failing is shown as
+> not confirmed, never as failed. It has not run on a physical device yet.
 > [What's been verified, and what hasn't](docs/verification.md).
 
-> **Demo only:** synthetic money and test accounts against a local Ledger Forge. No real payments, cards or bank data.
+> **Demo only:** synthetic money and test accounts against a local Ledger Forge. No real payments, cards or bank data. Release builds hide balances from the Recents preview. See [docs/security.md](docs/security.md).
 
 ## Highlights
 
@@ -76,6 +76,8 @@ The phone delivers at least once and Ledger Forge applies at most once, so each 
 money exactly once. This relies on Ledger Forge keeping idempotency keys forever.
 [ADR 0001](docs/adr/0001-exactly-once-payments.md) covers the response rules, the failure cases,
 and the alternatives that were rejected.
+[ADR 0002](docs/adr/0002-local-schema-migrations.md) covers Room migrations: the outbox is never
+dropped, and every schema version stays in git.
 
 ```mermaid
 graph TD

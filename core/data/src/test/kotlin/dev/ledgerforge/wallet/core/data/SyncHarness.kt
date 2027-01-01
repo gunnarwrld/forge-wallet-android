@@ -50,6 +50,7 @@ internal class SyncHarness : Closeable {
                 database.accountDao(),
                 database.outboxDao(),
                 database.activityDao(),
+                database.pendingSetupDao(),
                 ledgerClient,
                 Clock.fixed(Instant.ofEpochSecond(2_000_000_000), ZoneOffset.UTC),
             )
@@ -60,6 +61,7 @@ internal class SyncHarness : Closeable {
             database.accountDao(),
             database.outboxDao(),
             database.syncDao(),
+            Clock.fixed(Instant.ofEpochSecond(2_000_000_000), ZoneOffset.UTC),
         )
 
     /** A wallet both Ledger Forge and this device know about. */
@@ -73,6 +75,11 @@ internal class SyncHarness : Closeable {
     }
 
     suspend fun wallet(id: AccountId): Wallet = repository.observeWallets().first().single { it.id == id }
+
+    suspend fun pendingSetupKeys(): List<String> {
+        val row = database.pendingSetupDao().get() ?: return emptyList()
+        return listOf(row.aliceKey, row.bobKey)
+    }
 
     /** What process death leaves behind: the file on disk, and nothing in memory. */
     fun restartProcess() {

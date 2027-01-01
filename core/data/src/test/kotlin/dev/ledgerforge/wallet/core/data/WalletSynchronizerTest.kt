@@ -2,6 +2,7 @@ package dev.ledgerforge.wallet.core.data
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import dev.ledgerforge.wallet.core.database.OutboxEntity
+import dev.ledgerforge.wallet.core.database.OutboxStatus
 import dev.ledgerforge.wallet.core.domain.model.AccountId
 import dev.ledgerforge.wallet.core.domain.model.ActivityStatus
 import dev.ledgerforge.wallet.core.domain.model.QueueResult
@@ -97,7 +98,7 @@ class WalletSynchronizerTest {
             send(1_250)
             faults(Fault.DropResponse)
 
-            assertEquals(SyncResult.RetryLater, harness.newSynchronizer().sync())
+            assertTrue(harness.newSynchronizer().sync() is SyncResult.RetryLater)
             assertEquals(1, ledger.transfers.size, "the ledger committed")
             assertEquals(ActivityStatus.Pending, statuses().first { it != ActivityStatus.Posted })
 
@@ -110,12 +111,31 @@ class WalletSynchronizerTest {
         }
 
     @Test
+    fun `three unanswered rounds increment attempt_count and a later 201 settles`() =
+        runBlocking {
+            send(1_250)
+            faults(Fault.DropRequest, Fault.ServerError, Fault.CaptivePortal)
+
+            repeat(3) { harness.newSynchronizer().sync() }
+
+            val pending = harness.database.outboxDao().getByKey(ledger.attempts.first().idempotencyKey)!!
+            assertEquals(3, pending.attemptCount)
+            assertEquals(OutboxStatus.PENDING, pending.status)
+            assertEquals(ActivityStatus.Pending, statuses().first { it != ActivityStatus.Posted })
+
+            assertEquals(SyncResult.Done, harness.newSynchronizer().sync())
+            val settled = harness.database.outboxDao().getByKey(pending.idempotencyKey)!!
+            assertEquals(3, settled.attemptCount)
+            assertEquals(OutboxStatus.RECONCILED, settled.status)
+        }
+
+    @Test
     fun `every attempt sends the same key and the same body`() =
         runBlocking {
             send(1_250)
             faults(Fault.DropRequest, Fault.ServerError, Fault.CaptivePortal, Fault.DropResponse)
 
-            repeat(4) { assertEquals(SyncResult.RetryLater, harness.newSynchronizer().sync()) }
+            repeat(4) { assertTrue(harness.newSynchronizer().sync() is SyncResult.RetryLater) }
             assertEquals(SyncResult.Done, harness.newSynchronizer().sync())
 
             assertEquals(5, ledger.attempts.size)
@@ -202,7 +222,7 @@ class WalletSynchronizerTest {
             send(200)
             faults(Fault.ServerError)
 
-            assertEquals(SyncResult.RetryLater, harness.newSynchronizer().sync())
+            assertTrue(harness.newSynchronizer().sync() is SyncResult.RetryLater)
             assertEquals(1, ledger.attempts.size, "the second row waits for the first")
 
             assertEquals(SyncResult.Done, harness.newSynchronizer().sync())
@@ -227,7 +247,7 @@ class WalletSynchronizerTest {
             send(200, from = carol)
             ledger.transferFaults = { source -> if (source == "alice") Fault.ServerError else null }
 
-            assertEquals(SyncResult.RetryLater, harness.newSynchronizer().sync())
+            assertTrue(harness.newSynchronizer().sync() is SyncResult.RetryLater)
 
             assertEquals(listOf("carol"), ledger.transfers.map { it.source })
         }
@@ -266,7 +286,7 @@ class WalletSynchronizerTest {
             send(1_250)
             ledger.readsFail = true
 
-            assertEquals(SyncResult.RetryLater, harness.newSynchronizer().sync())
+            assertTrue(harness.newSynchronizer().sync() is SyncResult.RetryLater)
 
             assertEquals(ActivityStatus.Settled, statuses().first { it != ActivityStatus.Posted })
             val stale = harness.wallet(alice)
@@ -285,7 +305,7 @@ class WalletSynchronizerTest {
             // The ledger commits and the response is lost, so the debit is already on the server.
             faults(Fault.DropResponse)
 
-            assertEquals(SyncResult.RetryLater, harness.newSynchronizer().sync())
+            assertTrue(harness.newSynchronizer().sync() is SyncResult.RetryLater)
 
             assertEquals(8_750, ledger.balanceOf("alice"))
             val wallet = harness.wallet(alice)
@@ -309,7 +329,7 @@ class WalletSynchronizerTest {
             faults(Fault.DropResponse, Fault.ServerError, Fault.DropRequest, Fault.CaptivePortal)
 
             repeat(4) {
-                assertEquals(SyncResult.RetryLater, harness.newSynchronizer().sync())
+                assertTrue(harness.newSynchronizer().sync() is SyncResult.RetryLater)
                 assertEquals(8_750, harness.wallet(alice).availableBalance.minor)
             }
 

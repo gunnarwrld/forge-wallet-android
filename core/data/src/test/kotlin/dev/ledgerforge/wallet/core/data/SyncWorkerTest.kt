@@ -14,7 +14,9 @@ import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @RunWith(AndroidJUnit4::class)
 class SyncWorkerTest {
@@ -56,5 +58,21 @@ class SyncWorkerTest {
             harness.ledger.transferFaults = { Fault.DropResponse }
 
             assertEquals(ListenableWorker.Result.retry(), worker().doWork())
+        }
+
+    @Test
+    fun `a Retry-After delay is waited out before the worker asks to retry`() =
+        runBlocking {
+            val alice = harness.addWallet("alice", 1_000)
+            val bob = harness.addWallet("bob", 0)
+            harness.repository.queueTransfer(alice, bob, Money(100, CurrencyCode.of("SEK")))
+            harness.ledger.transferFaults = { Fault.ServerError }
+            harness.ledger.retryAfterSeconds = 1
+
+            val startedAt = System.nanoTime()
+            assertEquals(ListenableWorker.Result.retry(), worker().doWork())
+            val waitedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+
+            assertTrue(waitedMs >= 1_000, "waited $waitedMs ms, shorter than Retry-After")
         }
 }

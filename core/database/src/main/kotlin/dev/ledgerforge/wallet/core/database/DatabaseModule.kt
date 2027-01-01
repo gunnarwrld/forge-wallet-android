@@ -16,7 +16,11 @@ object DatabaseModule {
     @Singleton
     fun database(
         @ApplicationContext context: Context,
-    ): ForgeDatabase = Room.databaseBuilder(context, ForgeDatabase::class.java, "forge-wallet.db").build()
+    ): ForgeDatabase =
+        Room
+            .databaseBuilder(context, ForgeDatabase::class.java, "forge-wallet.db")
+            .addMigrations(*ForgeMigrations.ALL)
+            .build()
 
     @Provides
     fun accountDao(database: ForgeDatabase): AccountDao = database.accountDao()
@@ -29,4 +33,7 @@ object DatabaseModule {
 
     @Provides
     fun activityDao(database: ForgeDatabase): ActivityDao = database.activityDao()
+
+    @Provides
+    fun pendingSetupDao(database: ForgeDatabase): PendingSetupDao = database.pendingSetupDao()
 }

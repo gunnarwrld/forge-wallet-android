@@ -22,6 +22,7 @@ interface LedgerApi {
 
     @POST("api/v1/accounts")
     suspend fun createAccount(
+        @Header("Idempotency-Key") idempotencyKey: String,
         @Body request: CreateAccountRequestDto,
     ): Response<AccountDto>
 

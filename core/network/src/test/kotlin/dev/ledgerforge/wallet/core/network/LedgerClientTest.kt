@@ -20,6 +20,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LedgerClientTest {
     private val server = MockWebServer()
@@ -93,7 +94,7 @@ class LedgerClientTest {
         runTest {
             listOf(500, 502, 503, 504).forEach { status ->
                 server.enqueue(problem(status, "try later"))
-                assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+                assertRetryLater(client.submitTransfer("key-1", request))
             }
         }
 
@@ -102,7 +103,7 @@ class LedgerClientTest {
         runTest {
             listOf(401, 403, 408, 429).forEach { status ->
                 server.enqueue(problem(status, "not final"))
-                assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+                assertRetryLater(client.submitTransfer("key-1", request))
             }
         }
 
@@ -111,9 +112,9 @@ class LedgerClientTest {
         runTest {
             // A captive portal, a proxy, or a gateway. None of them can say what the ledger did.
             server.enqueue(html(403))
-            assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+            assertRetryLater(client.submitTransfer("key-1", request))
             server.enqueue(html(404))
-            assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+            assertRetryLater(client.submitTransfer("key-1", request))
             server.enqueue(
                 MockResponse
                     .Builder()
@@ -122,7 +123,7 @@ class LedgerClientTest {
                     .body("{}")
                     .build(),
             )
-            assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+            assertRetryLater(client.submitTransfer("key-1", request))
         }
 
     @Test
@@ -130,7 +131,7 @@ class LedgerClientTest {
         runTest {
             server.enqueue(html(200))
 
-            assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+            assertRetryLater(client.submitTransfer("key-1", request))
         }
 
     @Test
@@ -138,7 +139,7 @@ class LedgerClientTest {
         runTest {
             listOf("", "   ").forEach { blank ->
                 server.enqueue(receipt(transferId = blank))
-                assertEquals(TransferOutcome.RetryLater, client.submitTransfer("sample-retry", request))
+                assertRetryLater(client.submitTransfer("sample-retry", request))
             }
             server.enqueue(receipt(transferId = "transfer-9"))
             assertEquals(TransferOutcome.Settled("transfer-9"), client.submitTransfer("sample-retry", request))
@@ -156,7 +157,7 @@ class LedgerClientTest {
                     .build(),
             )
 
-            assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+            assertRetryLater(client.submitTransfer("key-1", request))
         }
 
     @Test
@@ -170,7 +171,7 @@ class LedgerClientTest {
                     .build(),
             )
 
-            assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+            assertRetryLater(client.submitTransfer("key-1", request))
         }
 
     @Test
@@ -185,7 +186,7 @@ class LedgerClientTest {
                     .build(),
             )
 
-            assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+            assertRetryLater(client.submitTransfer("key-1", request))
         }
 
     @Test
@@ -198,7 +199,42 @@ class LedgerClientTest {
                     .build(),
             )
 
-            assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+            assertRetryLater(client.submitTransfer("key-1", request))
+        }
+
+    @Test
+    fun `retry reasons distinguish 503, 429, 401, a bad body and a dropped connection`() =
+        runTest {
+            server.enqueue(problem(503, "try later"))
+            assertEquals(TransferOutcome.RetryLater("HTTP_503"), client.submitTransfer("key-1", request))
+
+            server.enqueue(
+                MockResponse
+                    .Builder()
+                    .code(429)
+                    .addHeader("Content-Type", "application/problem+json")
+                    .addHeader("Retry-After", "30")
+                    .body("""{"type":"about:blank","title":"Slow down","status":429,"detail":"later"}""")
+                    .build(),
+            )
+            assertEquals(
+                TransferOutcome.RetryLater("HTTP_429", retryAfterSeconds = 30),
+                client.submitTransfer("key-1", request),
+            )
+
+            server.enqueue(problem(401, "no"))
+            assertEquals(TransferOutcome.RetryLater("HTTP_401"), client.submitTransfer("key-1", request))
+
+            server.enqueue(html(200))
+            assertEquals(TransferOutcome.RetryLater("BAD_RESPONSE"), client.submitTransfer("key-1", request))
+
+            server.enqueue(
+                MockResponse
+                    .Builder()
+                    .onResponseStart(SocketEffect.ShutdownConnection)
+                    .build(),
+            )
+            assertEquals(TransferOutcome.RetryLater("NETWORK"), client.submitTransfer("key-1", request))
         }
 
     @Test
@@ -211,7 +247,7 @@ class LedgerClientTest {
                     .build(),
             )
 
-            assertEquals(TransferOutcome.RetryLater, client.submitTransfer("key-1", request))
+            assertRetryLater(client.submitTransfer("key-1", request))
         }
 
     @Test
@@ -328,7 +364,7 @@ class LedgerClientTest {
         }
 
     @Test
-    fun `creating an account returns it, or null on failure`() =
+    fun `creating an account sends the key and reports created, rejected or retry`() =
         runTest {
             server.enqueue(
                 MockResponse
@@ -338,10 +374,17 @@ class LedgerClientTest {
                     .body(ALICE)
                     .build(),
             )
-            assertEquals(AccountDto("alice", "Alice", "SEK", 900), client.createAccount("Alice", "SEK", 900))
+            assertEquals(
+                CreateAccountOutcome.Created(AccountDto("alice", "Alice", "SEK", 900)),
+                client.createAccount("Alice", "SEK", 900, "create-alice"),
+            )
+            assertEquals("create-alice", server.takeRequest().headers["Idempotency-Key"])
 
             server.enqueue(problem(400, "bad request"))
-            assertNull(client.createAccount("Alice", "SEK", -1))
+            assertEquals(
+                CreateAccountOutcome.Rejected(400, "bad request"),
+                client.createAccount("Alice", "SEK", -1, "create-alice"),
+            )
 
             server.enqueue(
                 MockResponse
@@ -349,8 +392,15 @@ class LedgerClientTest {
                     .onResponseStart(SocketEffect.ShutdownConnection)
                     .build(),
             )
-            assertNull(client.createAccount("Alice", "SEK", 900))
+            assertEquals(
+                CreateAccountOutcome.RetryLater,
+                client.createAccount("Alice", "SEK", 900, "create-alice"),
+            )
         }
+
+    private fun assertRetryLater(outcome: TransferOutcome) {
+        assertTrue(outcome is TransferOutcome.RetryLater, "expected RetryLater, got $outcome")
+    }
 
     private fun receipt(transferId: String = "transfer-1") =
         MockResponse

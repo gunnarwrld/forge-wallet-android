@@ -45,6 +45,7 @@ enum class SendError {
     AmountTooLarge,
     AmountNotPositive,
     InsufficientFunds,
+    InsufficientFundsUnrefreshed,
     SameWallet,
     CurrencyMismatch,
 
@@ -230,6 +231,7 @@ private fun SendResult.toSendError(): SendError? =
     when (this) {
         SendResult.Queued, SendResult.PossibleDuplicate -> null
         SendResult.InsufficientFunds -> SendError.InsufficientFunds
+        SendResult.InsufficientFundsUnrefreshed -> SendError.InsufficientFundsUnrefreshed
         SendResult.AmountNotPositive -> SendError.AmountNotPositive
         SendResult.SameWallet -> SendError.SameWallet
         SendResult.CurrencyMismatch -> SendError.CurrencyMismatch

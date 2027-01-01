@@ -23,7 +23,27 @@ sealed interface TransferOutcome {
     ) : TransferOutcome
 
     /** The money may or may not have moved. The same key will find out safely. */
-    data object RetryLater : TransferOutcome
+    data class RetryLater(
+        val reason: String,
+        val retryAfterSeconds: Long? = null,
+    ) : TransferOutcome
+}
+
+/** What an account-creation attempt told us. Anything but these two answers means "ask again". */
+sealed interface CreateAccountOutcome {
+    /** Ledger Forge created the account, now or on an earlier attempt with this key. */
+    data class Created(
+        val account: AccountDto,
+    ) : CreateAccountOutcome
+
+    /** Ledger Forge refused the request. Retrying with this key can't help. */
+    data class Rejected(
+        val httpStatus: Int,
+        val detail: String?,
+    ) : CreateAccountOutcome
+
+    /** The account may or may not exist. The same key will find out safely. */
+    data object RetryLater : CreateAccountOutcome
 }
 
 sealed interface SnapshotOutcome {
@@ -67,13 +87,13 @@ class LedgerClient
                     }
 
                     else -> {
-                        TransferOutcome.RetryLater
+                        response.toRetryLater()
                     }
                 }
             } catch (_: IOException) {
-                TransferOutcome.RetryLater
+                TransferOutcome.RetryLater(REASON_NETWORK)
             } catch (_: SerializationException) {
-                TransferOutcome.RetryLater
+                TransferOutcome.RetryLater(REASON_BAD_RESPONSE)
             }
 
         /**
@@ -105,19 +125,55 @@ class LedgerClient
                 SnapshotOutcome.RetryLater
             }
 
-        /** Null if the account couldn't be created. */
         suspend fun createAccount(
             name: String,
             currencyCode: String,
             openingBalanceMinor: Long,
-        ): AccountDto? =
+            idempotencyKey: String,
+        ): CreateAccountOutcome =
             try {
-                api.createAccount(CreateAccountRequestDto(name, currencyCode, openingBalanceMinor)).body()
+                val response =
+                    api.createAccount(
+                        idempotencyKey,
+                        CreateAccountRequestDto(name, currencyCode, openingBalanceMinor),
+                    )
+                val account = response.body()
+                when {
+                    response.code() == HTTP_CREATED && account != null && account.id.isNotBlank() -> {
+                        CreateAccountOutcome.Created(account)
+                    }
+
+                    response.code() in REFUSALS && response.isLedgerProblem() -> {
+                        CreateAccountOutcome.Rejected(
+                            response.code(),
+                            response.problemDetail(),
+                        )
+                    }
+
+                    else -> {
+                        CreateAccountOutcome.RetryLater
+                    }
+                }
             } catch (_: IOException) {
-                null
+                CreateAccountOutcome.RetryLater
             } catch (_: SerializationException) {
-                null
+                CreateAccountOutcome.RetryLater
             }
+
+        private fun Response<*>.toRetryLater(): TransferOutcome.RetryLater {
+            val retryAfter =
+                if (code() == HTTP_TOO_MANY_REQUESTS || code() == HTTP_UNAVAILABLE) {
+                    headers()["Retry-After"]?.toLongOrNull()?.takeIf { it >= 0 }
+                } else {
+                    null
+                }
+            val reason =
+                when {
+                    code() in 400..599 -> "HTTP_${code()}"
+                    else -> REASON_BAD_RESPONSE
+                }
+            return TransferOutcome.RetryLater(reason, retryAfter)
+        }
 
         private fun Response<*>.toFailedSnapshot(): SnapshotOutcome =
             if (code() == HTTP_NOT_FOUND && isLedgerProblem()) SnapshotOutcome.AccountGone else SnapshotOutcome.RetryLater
@@ -154,6 +210,11 @@ class LedgerClient
             }
 
         private companion object {
+            const val REASON_NETWORK = "NETWORK"
+            const val REASON_BAD_RESPONSE = "BAD_RESPONSE"
+            const val HTTP_TOO_MANY_REQUESTS = 429
+            const val HTTP_UNAVAILABLE = 503
+
             /** The statuses Ledger Forge uses when it refuses a transfer and rolls everything back. */
             val REFUSALS = setOf(HTTP_BAD_REQUEST, HTTP_NOT_FOUND, HTTP_CONFLICT, HTTP_UNPROCESSABLE_ENTITY)
             const val HTTP_UNPROCESSABLE_ENTITY = 422

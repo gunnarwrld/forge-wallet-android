@@ -24,6 +24,7 @@ data class ActivityUiState(
 enum class ActivityMessage {
     RetryQueued,
     RetryNeedsFunds,
+    RetryNeedsFundsUnrefreshed,
 }
 
 sealed interface ActivityIntent {
@@ -70,6 +71,7 @@ class ActivityViewModel
                     when (retryTransfer(id)) {
                         RetryResult.Queued -> message.value = ActivityMessage.RetryQueued
                         RetryResult.InsufficientFunds -> message.value = ActivityMessage.RetryNeedsFunds
+                        RetryResult.InsufficientFundsUnrefreshed -> message.value = ActivityMessage.RetryNeedsFundsUnrefreshed
                         RetryResult.NothingToRetry -> Unit
                     }
                 } finally {

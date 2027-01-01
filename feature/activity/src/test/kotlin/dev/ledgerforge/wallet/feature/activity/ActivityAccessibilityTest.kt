@@ -45,7 +45,7 @@ class ActivityAccessibilityTest {
                                         Instant.EPOCH,
                                         ActivityStatus.Failed(TransferFailure.AccountNotFound),
                                     ),
-                                    ActivityItem("2", "Alice", Money(-1_250, sek), Instant.EPOCH, ActivityStatus.Pending),
+                                    ActivityItem("2", "Alice", Money(-1_250, sek), Instant.now(), ActivityStatus.Pending),
                                 ),
                         ),
                     onIntent = {},
@@ -59,6 +59,41 @@ class ActivityAccessibilityTest {
         composeRule.onNodeWithText("Retry").assertHasClickAction()
         composeRule.onNodeWithText("Dismiss").assertHasClickAction()
         composeRule.onNodeWithText("Pending").assertIsDisplayed()
+    }
+
+    @Test
+    fun `an old pending row shows the stuck text and still cannot be dismissed`() {
+        val sek = CurrencyCode.of("SEK")
+        composeRule.setContent {
+            ForgeTheme {
+                ActivityContent(
+                    state =
+                        ActivityUiState(
+                            isLoading = false,
+                            items =
+                                listOf(
+                                    ActivityItem(
+                                        "stuck-1",
+                                        "Alice",
+                                        Money(-1_250, sek),
+                                        Instant.EPOCH,
+                                        ActivityStatus.Pending,
+                                        attemptCount = 5,
+                                    ),
+                                ),
+                        ),
+                    onIntent = {},
+                    onBack = {},
+                )
+            }
+        }
+
+        composeRule
+            .onNodeWithText("Still can't reach Ledger Forge. Your money has not been confirmed as moved.")
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Dismiss").assertDoesNotExist()
+        composeRule.onNodeWithText("Retry").assertDoesNotExist()
+        composeRule.onNodeWithText("Failed: refused by Ledger Forge").assertDoesNotExist()
     }
 
     @Test
@@ -81,7 +116,7 @@ class ActivityAccessibilityTest {
                                         Instant.EPOCH,
                                         ActivityStatus.Failed(TransferFailure.AccountNotFound),
                                     ),
-                                    ActivityItem("pending-2", "Alice", Money(-1_250, sek), Instant.EPOCH, ActivityStatus.Pending),
+                                    ActivityItem("pending-2", "Alice", Money(-1_250, sek), Instant.now(), ActivityStatus.Pending),
                                 ),
                         ),
                     onIntent = { intents += it },

@@ -15,6 +15,21 @@ data class AccountEntity(
     @ColumnInfo(name = "balance_minor") val balanceMinor: Long,
 )
 
+/**
+ * Idempotency keys for the Alice and Bob demo wallets. Written before either create
+ * request, and kept until both accounts are stored on the device.
+ */
+@Entity(tableName = "pending_setup")
+data class PendingSetupEntity(
+    @PrimaryKey val id: Int = SINGLETON_ID,
+    @ColumnInfo(name = "alice_key") val aliceKey: String,
+    @ColumnInfo(name = "bob_key") val bobKey: String,
+) {
+    companion object {
+        const val SINGLETON_ID = 1
+    }
+}
+
 /** Where an outbox row is in its life. See ADR 0001. */
 enum class OutboxStatus {
     /** Queued. The money may or may not have moved: only a response from Ledger Forge can say. */
@@ -72,6 +87,9 @@ data class OutboxEntity(
     @ColumnInfo(name = "transfer_id") val transferId: String? = null,
     @ColumnInfo(name = "failure_http_status") val failureHttpStatus: Int? = null,
     @ColumnInfo(name = "failure_detail") val failureDetail: String? = null,
+    @ColumnInfo(name = "attempt_count", defaultValue = "0") val attemptCount: Int = 0,
+    @ColumnInfo(name = "last_attempt_at_epoch_ms") val lastAttemptAtEpochMs: Long? = null,
+    @ColumnInfo(name = "last_error") val lastError: String? = null,
 )
 
 /**

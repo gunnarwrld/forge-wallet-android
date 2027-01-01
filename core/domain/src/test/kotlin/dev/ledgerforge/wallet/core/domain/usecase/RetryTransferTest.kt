@@ -60,12 +60,12 @@ class RetryTransferTest {
         }
 
     @Test
-    fun `a funds refusal stays refused without a second try when the refresh does not finish in time`() =
+    fun `a funds refusal says the balance could not be refreshed without a second try`() =
         runTest {
             repository.balanceStale = true
             sync.refreshCompletes = false
 
-            assertEquals(RetryResult.InsufficientFunds, retryTransfer("failed-1"))
+            assertEquals(RetryResult.InsufficientFundsUnrefreshed, retryTransfer("failed-1"))
 
             assertEquals(listOf("failed-1"), repository.retried)
             assertEquals(1, sync.refreshes)

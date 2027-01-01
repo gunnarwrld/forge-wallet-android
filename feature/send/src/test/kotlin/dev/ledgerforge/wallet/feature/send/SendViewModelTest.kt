@@ -187,6 +187,23 @@ class SendViewModelTest {
         }
 
     @Test
+    fun `a refusal after a refresh that did not finish says the balance could not be refreshed`() =
+        runTest {
+            sync.refreshCompletes = false
+            viewModel.state.test {
+                awaitItem()
+                viewModel.onIntent(SendIntent.EditAmount("10"))
+                viewModel.onIntent(SendIntent.Review)
+                repository.nextQueueResult = QueueResult.InsufficientFunds
+                viewModel.onIntent(SendIntent.Confirm)
+
+                val state = expectMostRecentItem()
+                assertEquals(SendError.InsufficientFundsUnrefreshed, state.error)
+                assertEquals(SendStep.Edit, state.step)
+            }
+        }
+
+    @Test
     fun `confirm without review queues nothing`() =
         runTest {
             viewModel.onIntent(SendIntent.EditAmount("10"))

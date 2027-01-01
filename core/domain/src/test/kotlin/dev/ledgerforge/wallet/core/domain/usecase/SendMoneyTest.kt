@@ -103,12 +103,12 @@ class SendMoneyTest {
         }
 
     @Test
-    fun `a funds refusal stays refused when the refresh does not finish in time`() =
+    fun `a funds refusal says the balance could not be refreshed when the refresh does not finish`() =
         runTest {
             repository.balanceStale = true
             sync.refreshCompletes = false
 
-            assertEquals(SendResult.InsufficientFunds, sendMoney(alice, bob, Money(100, sek)))
+            assertEquals(SendResult.InsufficientFundsUnrefreshed, sendMoney(alice, bob, Money(100, sek)))
 
             assertEquals(emptyList(), repository.queued)
             assertEquals(1, sync.refreshes)
