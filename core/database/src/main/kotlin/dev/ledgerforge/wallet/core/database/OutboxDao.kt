@@ -26,11 +26,12 @@ interface OutboxDao {
     suspend fun availableMinor(accountId: String): Long?
 
     /**
-     * Queues [row] only if the available balance covers it. The check and the insert are one
-     * transaction, so two sends at once can't both spend the same money.
+     * Queues [row] only if the amount is positive and the available balance covers it. The check
+     * and the insert are one transaction, so two sends at once can't both spend the same money.
      */
     @Transaction
     suspend fun enqueueIfFunded(row: OutboxEntity): Boolean {
+        if (row.amountMinor <= 0) return false
         val available = availableMinor(row.sourceAccountId) ?: return false
         if (available < row.amountMinor) return false
         insert(row)

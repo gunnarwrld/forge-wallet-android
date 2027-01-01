@@ -64,6 +64,24 @@ class OutboxDaoTest {
         }
 
     @Test
+    fun `refuses a zero amount and leaves the available balance unchanged`() =
+        runTest {
+            assertFalse(outbox.enqueueIfFunded(transfer("k1", amountMinor = 0)))
+
+            assertEquals(1_000, outbox.availableMinor("alice"))
+            assertNull(outbox.nextPending())
+        }
+
+    @Test
+    fun `refuses a negative amount and does not raise the available balance`() =
+        runTest {
+            assertFalse(outbox.enqueueIfFunded(transfer("k1", amountMinor = -50)))
+
+            assertEquals(1_000, outbox.availableMinor("alice"))
+            assertNull(outbox.nextPending())
+        }
+
+    @Test
     fun `settled rows keep reducing the available balance until reconciled`() =
         runTest {
             outbox.enqueueIfFunded(transfer("k1", amountMinor = 400))
