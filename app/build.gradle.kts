@@ -66,6 +66,17 @@ abstract class CheckReleaseKeptTask : DefaultTask() {
     }
 }
 
+tasks.configureEach {
+    if (name == "assembleRelease") {
+        doFirst {
+            val ledgerBaseUrl = providers.gradleProperty("ledgerBaseUrl").getOrElse("http://10.0.2.2:8080/")
+            if (!ledgerBaseUrl.startsWith("https://")) {
+                throw GradleException("ledgerBaseUrl must be https for release")
+            }
+        }
+    }
+}
+
 tasks.register<CheckReleaseKeptTask>("checkReleaseKept") {
     group = "verification"
     description = "Fails if R8 removed the ledger API, the transfer DTOs, the application, or the Room database."

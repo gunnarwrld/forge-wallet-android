@@ -4,7 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 
 /** Current Room schema version. Bump this with every table change. */
-const val FORGE_DATABASE_VERSION: Int = 1
+const val FORGE_DATABASE_VERSION: Int = 2
 
 /**
  * Every version bump adds an AutoMigration or a manual [androidx.room.migration.Migration]

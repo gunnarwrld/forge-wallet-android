@@ -54,12 +54,16 @@ class MigrationTest {
         try {
             database.openHelper.writableDatabase
                 .query(
-                    "SELECT idempotency_key, amount_minor, status FROM outbox WHERE idempotency_key = 'pending-key-21'",
+                    """
+                    SELECT idempotency_key, amount_minor, status, attempt_count
+                      FROM outbox WHERE idempotency_key = 'pending-key-21'
+                    """.trimIndent(),
                 ).use { cursor ->
                     assertTrue(cursor.moveToFirst())
                     assertEquals("pending-key-21", cursor.getString(0))
                     assertEquals(1250L, cursor.getLong(1))
                     assertEquals("PENDING", cursor.getString(2))
+                    assertEquals(0, cursor.getInt(3))
                     assertFalse(cursor.moveToNext())
                 }
         } finally {

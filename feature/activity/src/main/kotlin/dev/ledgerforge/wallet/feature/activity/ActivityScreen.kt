@@ -129,7 +129,7 @@ private fun ActivityContentPreview() {
                                 Instant.EPOCH,
                                 ActivityStatus.Failed(TransferFailure.AccountNotFound),
                             ),
-                            ActivityItem("2", "Alice", Money(-1_250, sek), Instant.EPOCH, ActivityStatus.Pending),
+                            ActivityItem("2", "Alice", Money(-1_250, sek), Instant.now(), ActivityStatus.Pending),
                             ActivityItem("3", "Bob", Money(700, sek), Instant.EPOCH, ActivityStatus.Posted),
                         ),
                 ),

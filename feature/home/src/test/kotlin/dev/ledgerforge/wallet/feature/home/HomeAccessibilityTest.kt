@@ -47,7 +47,7 @@ class HomeAccessibilityTest {
                                 ),
                             activity =
                                 listOf(
-                                    ActivityItem("1", "Alice", Money(-1_250, sek), Instant.EPOCH, ActivityStatus.Pending),
+                                    ActivityItem("1", "Alice", Money(-1_250, sek), Instant.now(), ActivityStatus.Pending),
                                 ),
                         ),
                     onIntent = {},
@@ -84,7 +84,7 @@ class HomeAccessibilityTest {
                                 ),
                             activity =
                                 listOf(
-                                    ActivityItem("1", "Alice", Money(-1_250, sek), Instant.EPOCH, ActivityStatus.Pending),
+                                    ActivityItem("1", "Alice", Money(-1_250, sek), Instant.now(), ActivityStatus.Pending),
                                 ),
                         ),
                     onIntent = { intents += it },

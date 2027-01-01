@@ -75,6 +75,19 @@ work, so the second check still saw the stale balance. Waiting for the refresh i
 the retry real. If the refresh does not finish, the user is told that the balance could not
 be refreshed, not that the funds are gone. The wait is five seconds.
 
+## Stuck rows
+
+A transfer with no answer from Ledger Forge stays pending. The money may already have moved,
+so the row is never marked failed and cannot be dismissed. Only a clear refusal from the
+ledger may end it.
+
+Each unanswered attempt records `attempt_count`, `last_attempt_at_epoch_ms` and `last_error`.
+After 5 attempts, or after 24 hours, the activity list shows that the payment is not
+confirmed. The age is recomputed on screen, without a database write.
+
+`Retry-After` on 429 or 503 delays the next try, capped at 300 seconds. A release build
+refuses a ledger URL that is not `https://`.
+
 ## Consequences
 
 - If the process dies after the server commits, the next run re-POSTs the same key, gets the

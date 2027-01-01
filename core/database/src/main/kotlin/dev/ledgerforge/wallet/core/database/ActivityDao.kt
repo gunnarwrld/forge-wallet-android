@@ -14,12 +14,13 @@ interface ActivityDao {
         """
         SELECT o.idempotency_key AS id, a.name AS account_name, -o.amount_minor AS signed_amount_minor,
                o.currency_code AS currency_code, o.created_at_epoch_ms AS at_epoch_ms,
-               o.status AS status, o.failure_http_status AS failure_http_status
+               o.status AS status, o.failure_http_status AS failure_http_status,
+               o.attempt_count AS attempt_count
           FROM outbox o JOIN accounts a ON a.id = o.source_account_id
          WHERE o.status NOT IN ('RECONCILED', 'DISMISSED')
         UNION ALL
         SELECT l.account_id || ':' || l.journal_entry_id, a.name, l.signed_amount_minor,
-               l.currency_code, l.posted_at_epoch_ms, 'POSTED', NULL
+               l.currency_code, l.posted_at_epoch_ms, 'POSTED', NULL, 0
           FROM statement_lines l JOIN accounts a ON a.id = l.account_id
          ORDER BY at_epoch_ms DESC, id
          LIMIT :limit

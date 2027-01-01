@@ -72,6 +72,9 @@ data class OutboxEntity(
     @ColumnInfo(name = "transfer_id") val transferId: String? = null,
     @ColumnInfo(name = "failure_http_status") val failureHttpStatus: Int? = null,
     @ColumnInfo(name = "failure_detail") val failureDetail: String? = null,
+    @ColumnInfo(name = "attempt_count", defaultValue = "0") val attemptCount: Int = 0,
+    @ColumnInfo(name = "last_attempt_at_epoch_ms") val lastAttemptAtEpochMs: Long? = null,
+    @ColumnInfo(name = "last_error") val lastError: String? = null,
 )
 
 /**

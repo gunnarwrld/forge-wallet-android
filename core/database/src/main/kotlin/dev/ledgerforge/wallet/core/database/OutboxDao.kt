@@ -73,6 +73,31 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox WHERE seq = :seq")
     suspend fun get(seq: Long): OutboxEntity?
 
+    /** Records one unanswered attempt. Settled and failed rows are left alone. */
+    @Query(
+        """
+        UPDATE outbox
+           SET attempt_count = attempt_count + 1,
+               last_attempt_at_epoch_ms = :nowMs,
+               last_error = :error
+         WHERE seq = :seq AND status = 'PENDING'
+        """,
+    )
+    suspend fun recordAttempt(
+        seq: Long,
+        nowMs: Long,
+        error: String,
+    )
+
+    /** Age of the oldest pending row for [accountId], or null when that wallet has none. */
+    @Query(
+        """
+        SELECT MIN(created_at_epoch_ms) FROM outbox
+         WHERE source_account_id = :accountId AND status = 'PENDING'
+        """,
+    )
+    suspend fun oldestPendingCreatedAt(accountId: String): Long?
+
     @Query("SELECT * FROM outbox WHERE idempotency_key = :key")
     suspend fun getByKey(key: String): OutboxEntity?
 

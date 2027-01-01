@@ -77,6 +77,9 @@ class FakeLedger : Dispatcher() {
     /** Makes every GET answer 503. */
     var readsFail = false
 
+    /** When set, a 503 or 429 from this fake carries this `Retry-After` delay in seconds. */
+    var retryAfterSeconds: Long? = null
+
     /** Runs while a transfer attempt is being handled, to simulate something happening meanwhile. */
     var onTransferAttempt: () -> Unit = {}
 
@@ -270,17 +273,25 @@ class FakeLedger : Dispatcher() {
     private fun problem(
         status: Int,
         detail: String,
-    ) = MockResponse
-        .Builder()
-        .code(status)
-        .addHeader("Content-Type", "application/problem+json")
-        .body(
-            buildJsonObject {
-                put("type", "about:blank")
-                put("status", status)
-                put("detail", detail)
-            }.toString(),
-        ).build()
+    ): MockResponse {
+        val builder =
+            MockResponse
+                .Builder()
+                .code(status)
+                .addHeader("Content-Type", "application/problem+json")
+                .body(
+                    buildJsonObject {
+                        put("type", "about:blank")
+                        put("status", status)
+                        put("detail", detail)
+                    }.toString(),
+                )
+        val retryAfter = retryAfterSeconds
+        if (retryAfter != null && (status == 429 || status == 503)) {
+            builder.addHeader("Retry-After", retryAfter.toString())
+        }
+        return builder.build()
+    }
 
     private fun captivePortal() =
         MockResponse

@@ -23,7 +23,10 @@ sealed interface TransferOutcome {
     ) : TransferOutcome
 
     /** The money may or may not have moved. The same key will find out safely. */
-    data object RetryLater : TransferOutcome
+    data class RetryLater(
+        val reason: String,
+        val retryAfterSeconds: Long? = null,
+    ) : TransferOutcome
 }
 
 sealed interface SnapshotOutcome {
@@ -67,13 +70,13 @@ class LedgerClient
                     }
 
                     else -> {
-                        TransferOutcome.RetryLater
+                        response.toRetryLater()
                     }
                 }
             } catch (_: IOException) {
-                TransferOutcome.RetryLater
+                TransferOutcome.RetryLater(REASON_NETWORK)
             } catch (_: SerializationException) {
-                TransferOutcome.RetryLater
+                TransferOutcome.RetryLater(REASON_BAD_RESPONSE)
             }
 
         /**
@@ -119,6 +122,21 @@ class LedgerClient
                 null
             }
 
+        private fun Response<*>.toRetryLater(): TransferOutcome.RetryLater {
+            val retryAfter =
+                if (code() == HTTP_TOO_MANY_REQUESTS || code() == HTTP_UNAVAILABLE) {
+                    headers()["Retry-After"]?.toLongOrNull()?.takeIf { it >= 0 }
+                } else {
+                    null
+                }
+            val reason =
+                when {
+                    code() in 400..599 -> "HTTP_${code()}"
+                    else -> REASON_BAD_RESPONSE
+                }
+            return TransferOutcome.RetryLater(reason, retryAfter)
+        }
+
         private fun Response<*>.toFailedSnapshot(): SnapshotOutcome =
             if (code() == HTTP_NOT_FOUND && isLedgerProblem()) SnapshotOutcome.AccountGone else SnapshotOutcome.RetryLater
 
@@ -154,6 +172,11 @@ class LedgerClient
             }
 
         private companion object {
+            const val REASON_NETWORK = "NETWORK"
+            const val REASON_BAD_RESPONSE = "BAD_RESPONSE"
+            const val HTTP_TOO_MANY_REQUESTS = 429
+            const val HTTP_UNAVAILABLE = 503
+
             /** The statuses Ledger Forge uses when it refuses a transfer and rolls everything back. */
             val REFUSALS = setOf(HTTP_BAD_REQUEST, HTTP_NOT_FOUND, HTTP_CONFLICT, HTTP_UNPROCESSABLE_ENTITY)
             const val HTTP_UNPROCESSABLE_ENTITY = 422

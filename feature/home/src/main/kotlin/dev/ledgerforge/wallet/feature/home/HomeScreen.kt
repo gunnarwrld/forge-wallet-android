@@ -185,7 +185,7 @@ private fun HomeContentPreview() {
                         ),
                     activity =
                         listOf(
-                            ActivityItem("1", "Alice", Money(-1_250, sek), Instant.EPOCH, ActivityStatus.Pending),
+                            ActivityItem("1", "Alice", Money(-1_250, sek), Instant.now(), ActivityStatus.Pending),
                             ActivityItem("2", "Bob", Money(700, sek), Instant.EPOCH, ActivityStatus.Posted),
                         ),
                 ),

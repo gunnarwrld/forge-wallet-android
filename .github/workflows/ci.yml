@@ -51,7 +51,7 @@ jobs:
         run: ./gradlew assembleDebug
 
       - name: Assemble release and check R8 kept the ledger API
-        run: ./gradlew checkReleaseKept
+        run: ./gradlew checkReleaseKept -PledgerBaseUrl=https://example.com/
 
       - name: Upload reports
         if: failure()

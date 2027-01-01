@@ -21,6 +21,7 @@ data class ActivityRow(
     /** An [OutboxStatus] name for outbox rows, or [POSTED] for statement lines. */
     val status: String,
     @ColumnInfo(name = "failure_http_status") val failureHttpStatus: Int?,
+    @ColumnInfo(name = "attempt_count") val attemptCount: Int = 0,
 ) {
     companion object {
         const val POSTED = "POSTED"

@@ -120,6 +120,7 @@ internal fun ActivityRow.toActivityItem(): ActivityItem =
                 OutboxStatus.SETTLED.name -> ActivityStatus.Settled
                 else -> ActivityStatus.Failed(failureHttpStatus.toTransferFailure())
             },
+        attemptCount = attemptCount,
     )
 
 private fun Int?.toTransferFailure(): TransferFailure =

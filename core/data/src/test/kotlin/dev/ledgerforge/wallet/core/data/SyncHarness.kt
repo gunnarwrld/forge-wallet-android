@@ -60,6 +60,7 @@ internal class SyncHarness : Closeable {
             database.accountDao(),
             database.outboxDao(),
             database.syncDao(),
+            Clock.fixed(Instant.ofEpochSecond(2_000_000_000), ZoneOffset.UTC),
         )
 
     /** A wallet both Ledger Forge and this device know about. */
