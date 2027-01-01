@@ -164,7 +164,7 @@ commands above on every push to `main` and every pull request, with Kotlin warni
 It does not start an emulator.
 
 [`scripts/mutation_check.py`](scripts/mutation_check.py) introduces 12 known bugs one at a time;
-at commit `619d586` each failed at least one test ([details](docs/verification.md)).
+at commit `12b2eff` each failed at least one test ([details](docs/verification.md)).
 
 ## Limits
 

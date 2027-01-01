@@ -49,22 +49,22 @@ a retry never uses a new key, that no wallet can spend more than it has, and tha
 created or destroyed. The seed is fixed, so a failure can be replayed.
 
 To check that the tests can fail, [`scripts/mutation_check.py`](../scripts/mutation_check.py)
-introduces these bugs one at a time. With the app at commit `619d586`, every one failed tests:
+introduces these bugs one at a time. With the app at commit `12b2eff`, every one failed tests:
 
 | Bug introduced | Tests that failed |
 |---|---|
-| A new idempotency key on every attempt | 5 |
-| Giving up on a transient failure | 9 |
-| Never reconciling settled rows | 9 |
-| Pulling before pushing | 9 |
+| A new idempotency key on every attempt | 6 |
+| Giving up on a transient failure | 11 |
+| Never reconciling settled rows | 11 |
+| Pulling before pushing | 10 |
 | Pulling a wallet whose transfer has no answer | 2 |
 | `KEEP` instead of `APPEND_OR_REPLACE` during a run | 1 |
 | Treating any 4xx as a refusal, proxies included | 1 |
-| Removing the funds check when queueing | 3 |
+| Removing the funds check when queueing | 5 |
 | Retrying a row that didn't fail | 2 |
 | Retrying without checking funds again | 1 |
 | Retrying under the refused key | 2 |
-| Removing the double-tap guard | 2 |
+| Removing the double-tap guard | 3 |
 
 ## Minified release
 
