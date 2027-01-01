@@ -104,4 +104,6 @@ dependencies {
     implementation(projects.feature.home)
     implementation(projects.feature.send)
     ksp(libs.androidx.hilt.compiler)
+    testImplementation(libs.junit4)
+    testImplementation(libs.kotlin.test.junit)
 }

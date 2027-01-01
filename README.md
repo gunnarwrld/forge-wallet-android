@@ -23,7 +23,7 @@ after the network came back with the app killed in between. Ledger Forge recorde
 > not confirmed, never as failed. It has not run on a physical device yet.
 > [What's been verified, and what hasn't](docs/verification.md).
 
-> **Demo only:** synthetic money and test accounts against a local Ledger Forge. No real payments, cards or bank data.
+> **Demo only:** synthetic money and test accounts against a local Ledger Forge. No real payments, cards or bank data. Release builds hide balances from the Recents preview. See [docs/security.md](docs/security.md).
 
 ## Highlights
 
