@@ -66,10 +66,13 @@ abstract class CheckReleaseKeptTask : DefaultTask() {
     }
 }
 
+val ledgerBaseUrlProperty = providers.gradleProperty("ledgerBaseUrl")
+
 tasks.configureEach {
     if (name == "assembleRelease") {
+        val urlProperty = ledgerBaseUrlProperty
         doFirst {
-            val ledgerBaseUrl = providers.gradleProperty("ledgerBaseUrl").getOrElse("http://10.0.2.2:8080/")
+            val ledgerBaseUrl = urlProperty.getOrElse("http://10.0.2.2:8080/")
             if (!ledgerBaseUrl.startsWith("https://")) {
                 throw GradleException("ledgerBaseUrl must be https for release")
             }
