@@ -83,6 +83,28 @@ kotlinx.serialization models. It does not keep Hilt or Room as a whole. The logi
 the client is still `LedgerClientTest` against MockWebServer. That test does not run the minified
 process, and CI does not start an emulator.
 
+## Updating a dependency
+
+`gradle/verification-metadata.xml` holds the SHA-256 of every library and plugin the build
+downloads. Gradle stops when a download has another checksum, or none in the file. The checksums
+were recorded from the repositories in `settings.gradle.kts`, so they catch a file that changes
+later. They do not prove that the first download was good.
+
+Dependabot opens weekly pull requests for Gradle libraries and for the GitHub Actions, which are
+pinned by commit. A Gradle update is expected to fail CI until its checksums are added. On that branch:
+
+```bash
+./gradlew --write-verification-metadata sha256 ktlintCheck detekt lintDebug unitTest \
+  verifyRoborazziDebug assembleDebug checkReleaseKept -PledgerBaseUrl=https://example.com/
+```
+
+Read the diff before committing it: only the updated library and what it brings along should change.
+Old versions stay in the file until someone removes them.
+
+`aapt2` has a different jar for each operating system, and the command records only the one for the
+system it runs on. After an Android Gradle Plugin update, add the other two by hand from Google's
+Maven repository (`aapt2-<version>-linux.jar` and `-osx.jar`). CI runs on Linux and needs the first.
+
 ## Screenshots
 
 Roborazzi records Compose screens for home, send (the edit step and the review step), activity,
