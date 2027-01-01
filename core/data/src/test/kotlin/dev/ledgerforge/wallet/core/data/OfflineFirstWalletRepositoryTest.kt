@@ -132,6 +132,41 @@ class OfflineFirstWalletRepositoryTest {
         }
 
     @Test
+    fun `a lost create response then a retry still stores one pair of wallets`() =
+        runBlocking {
+            harness.ledger.dropNextCreateResponses = 1
+
+            assertFalse(harness.repository.createDemoWallets())
+            assertEquals(emptyList(), harness.repository.observeWallets().first())
+
+            assertTrue(harness.repository.createDemoWallets())
+            val wallets = harness.repository.observeWallets().first()
+            assertEquals(listOf("Alice", "Bob"), wallets.map { it.name })
+            assertEquals(2, harness.ledger.accountCount)
+        }
+
+    @Test
+    fun `demo wallet keys survive process death and are reused`() =
+        runBlocking {
+            harness.ledger.dropNextCreateResponses = 1
+            assertFalse(harness.repository.createDemoWallets())
+            val keysBefore = harness.pendingSetupKeys()
+
+            harness.restartProcess()
+
+            assertEquals(keysBefore, harness.pendingSetupKeys())
+            assertTrue(harness.repository.createDemoWallets())
+            assertEquals(2, harness.ledger.accountCount)
+            assertEquals(
+                listOf("Alice", "Bob"),
+                harness.repository
+                    .observeWallets()
+                    .first()
+                    .map { it.name },
+            )
+        }
+
+    @Test
     fun `no demo wallets are stored if Ledger Forge cannot be reached`() =
         runBlocking {
             harness.closeServer()

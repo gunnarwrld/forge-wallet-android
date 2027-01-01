@@ -29,6 +29,23 @@ sealed interface TransferOutcome {
     ) : TransferOutcome
 }
 
+/** What an account-creation attempt told us. Anything but these two answers means "ask again". */
+sealed interface CreateAccountOutcome {
+    /** Ledger Forge created the account, now or on an earlier attempt with this key. */
+    data class Created(
+        val account: AccountDto,
+    ) : CreateAccountOutcome
+
+    /** Ledger Forge refused the request. Retrying with this key can't help. */
+    data class Rejected(
+        val httpStatus: Int,
+        val detail: String?,
+    ) : CreateAccountOutcome
+
+    /** The account may or may not exist. The same key will find out safely. */
+    data object RetryLater : CreateAccountOutcome
+}
+
 sealed interface SnapshotOutcome {
     data class Fetched(
         val account: AccountDto,
@@ -108,18 +125,39 @@ class LedgerClient
                 SnapshotOutcome.RetryLater
             }
 
-        /** Null if the account couldn't be created. */
         suspend fun createAccount(
             name: String,
             currencyCode: String,
             openingBalanceMinor: Long,
-        ): AccountDto? =
+            idempotencyKey: String,
+        ): CreateAccountOutcome =
             try {
-                api.createAccount(CreateAccountRequestDto(name, currencyCode, openingBalanceMinor)).body()
+                val response =
+                    api.createAccount(
+                        idempotencyKey,
+                        CreateAccountRequestDto(name, currencyCode, openingBalanceMinor),
+                    )
+                val account = response.body()
+                when {
+                    response.code() == HTTP_CREATED && account != null && account.id.isNotBlank() -> {
+                        CreateAccountOutcome.Created(account)
+                    }
+
+                    response.code() in REFUSALS && response.isLedgerProblem() -> {
+                        CreateAccountOutcome.Rejected(
+                            response.code(),
+                            response.problemDetail(),
+                        )
+                    }
+
+                    else -> {
+                        CreateAccountOutcome.RetryLater
+                    }
+                }
             } catch (_: IOException) {
-                null
+                CreateAccountOutcome.RetryLater
             } catch (_: SerializationException) {
-                null
+                CreateAccountOutcome.RetryLater
             }
 
         private fun Response<*>.toRetryLater(): TransferOutcome.RetryLater {

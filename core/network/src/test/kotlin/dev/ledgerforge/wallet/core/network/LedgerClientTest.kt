@@ -364,7 +364,7 @@ class LedgerClientTest {
         }
 
     @Test
-    fun `creating an account returns it, or null on failure`() =
+    fun `creating an account sends the key and reports created, rejected or retry`() =
         runTest {
             server.enqueue(
                 MockResponse
@@ -374,10 +374,17 @@ class LedgerClientTest {
                     .body(ALICE)
                     .build(),
             )
-            assertEquals(AccountDto("alice", "Alice", "SEK", 900), client.createAccount("Alice", "SEK", 900))
+            assertEquals(
+                CreateAccountOutcome.Created(AccountDto("alice", "Alice", "SEK", 900)),
+                client.createAccount("Alice", "SEK", 900, "create-alice"),
+            )
+            assertEquals("create-alice", server.takeRequest().headers["Idempotency-Key"])
 
             server.enqueue(problem(400, "bad request"))
-            assertNull(client.createAccount("Alice", "SEK", -1))
+            assertEquals(
+                CreateAccountOutcome.Rejected(400, "bad request"),
+                client.createAccount("Alice", "SEK", -1, "create-alice"),
+            )
 
             server.enqueue(
                 MockResponse
@@ -385,7 +392,10 @@ class LedgerClientTest {
                     .onResponseStart(SocketEffect.ShutdownConnection)
                     .build(),
             )
-            assertNull(client.createAccount("Alice", "SEK", 900))
+            assertEquals(
+                CreateAccountOutcome.RetryLater,
+                client.createAccount("Alice", "SEK", 900, "create-alice"),
+            )
         }
 
     private fun assertRetryLater(outcome: TransferOutcome) {

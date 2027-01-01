@@ -7,6 +7,8 @@ import dev.ledgerforge.wallet.core.database.ActivityRow
 import dev.ledgerforge.wallet.core.database.OutboxDao
 import dev.ledgerforge.wallet.core.database.OutboxEntity
 import dev.ledgerforge.wallet.core.database.OutboxStatus
+import dev.ledgerforge.wallet.core.database.PendingSetupDao
+import dev.ledgerforge.wallet.core.database.PendingSetupEntity
 import dev.ledgerforge.wallet.core.database.RetryOutcome
 import dev.ledgerforge.wallet.core.database.WalletRow
 import dev.ledgerforge.wallet.core.domain.model.AccountId
@@ -20,6 +22,7 @@ import dev.ledgerforge.wallet.core.domain.model.WalletRepository
 import dev.ledgerforge.wallet.core.money.CurrencyCode
 import dev.ledgerforge.wallet.core.money.Money
 import dev.ledgerforge.wallet.core.network.AccountDto
+import dev.ledgerforge.wallet.core.network.CreateAccountOutcome
 import dev.ledgerforge.wallet.core.network.LedgerClient
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -37,6 +40,7 @@ class OfflineFirstWalletRepository
         private val accounts: AccountDao,
         private val outbox: OutboxDao,
         private val activity: ActivityDao,
+        private val pendingSetup: PendingSetupDao,
         private val ledger: LedgerClient,
         private val clock: Clock,
     ) : WalletRepository {
@@ -86,12 +90,24 @@ class OfflineFirstWalletRepository
         override suspend fun dismissTransfer(failedId: String) = outbox.dismissFailed(failedId)
 
         override suspend fun createDemoWallets(): Boolean {
-            val alice = ledger.createAccount("Alice", DEMO_CURRENCY, ALICE_OPENING_MINOR) ?: return false
-            val bob = ledger.createAccount("Bob", DEMO_CURRENCY, BOB_OPENING_MINOR) ?: return false
-            accounts.upsert(alice.toEntity())
-            accounts.upsert(bob.toEntity())
+            val keys =
+                pendingSetup.get() ?: PendingSetupEntity(
+                    aliceKey = UUID.randomUUID().toString(),
+                    bobKey = UUID.randomUUID().toString(),
+                ).also { pendingSetup.upsert(it) }
+            val alice =
+                createdAccount(
+                    ledger.createAccount("Alice", DEMO_CURRENCY, ALICE_OPENING_MINOR, keys.aliceKey),
+                ) ?: return false
+            val bob =
+                createdAccount(
+                    ledger.createAccount("Bob", DEMO_CURRENCY, BOB_OPENING_MINOR, keys.bobKey),
+                ) ?: return false
+            pendingSetup.storeDemoWallets(alice.toEntity(), bob.toEntity())
             return true
         }
+
+        private fun createdAccount(outcome: CreateAccountOutcome): AccountDto? = (outcome as? CreateAccountOutcome.Created)?.account
 
         private companion object {
             const val DEMO_CURRENCY = "SEK"

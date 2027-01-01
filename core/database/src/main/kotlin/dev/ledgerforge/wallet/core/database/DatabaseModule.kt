@@ -33,4 +33,7 @@ object DatabaseModule {
 
     @Provides
     fun activityDao(database: ForgeDatabase): ActivityDao = database.activityDao()
+
+    @Provides
+    fun pendingSetupDao(database: ForgeDatabase): PendingSetupDao = database.pendingSetupDao()
 }

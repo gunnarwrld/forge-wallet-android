@@ -4,7 +4,7 @@ import androidx.room.Database
 import androidx.room.RoomDatabase
 
 /** Current Room schema version. Bump this with every table change. */
-const val FORGE_DATABASE_VERSION: Int = 2
+const val FORGE_DATABASE_VERSION: Int = 3
 
 /**
  * Every version bump adds an AutoMigration or a manual [androidx.room.migration.Migration]
@@ -13,7 +13,7 @@ const val FORGE_DATABASE_VERSION: Int = 2
  * may already have moved.
  */
 @Database(
-    entities = [AccountEntity::class, OutboxEntity::class, StatementLineEntity::class],
+    entities = [AccountEntity::class, OutboxEntity::class, StatementLineEntity::class, PendingSetupEntity::class],
     version = FORGE_DATABASE_VERSION,
     exportSchema = true,
     autoMigrations = [],
@@ -26,4 +26,6 @@ abstract class ForgeDatabase : RoomDatabase() {
     abstract fun syncDao(): SyncDao
 
     abstract fun activityDao(): ActivityDao
+
+    abstract fun pendingSetupDao(): PendingSetupDao
 }

@@ -66,6 +66,11 @@ class MigrationTest {
                     assertEquals(0, cursor.getInt(3))
                     assertFalse(cursor.moveToNext())
                 }
+            database.openHelper.writableDatabase
+                .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'pending_setup'")
+                .use { cursor ->
+                    assertTrue(cursor.moveToFirst(), "pending_setup must exist after migrating from version 1")
+                }
         } finally {
             database.close()
         }

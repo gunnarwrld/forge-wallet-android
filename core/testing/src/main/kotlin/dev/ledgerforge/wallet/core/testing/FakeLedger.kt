@@ -63,9 +63,15 @@ class FakeLedger : Dispatcher() {
         val transferId: String,
     )
 
+    private class AccountReceipt(
+        val requestHash: String,
+        val accountId: String,
+    )
+
     private val accounts = linkedMapOf<String, Account>()
     private val statements = mutableMapOf<String, MutableList<JsonObject>>()
     private val receipts = mutableMapOf<String, Receipt>()
+    private val accountReceipts = mutableMapOf<String, AccountReceipt>()
     private val postedTransfers = mutableListOf<Transfer>()
     private val transferAttempts = mutableListOf<Attempt>()
     private val requests = mutableListOf<String>()
@@ -80,6 +86,12 @@ class FakeLedger : Dispatcher() {
     /** When set, a 503 or 429 from this fake carries this `Retry-After` delay in seconds. */
     var retryAfterSeconds: Long? = null
 
+    /**
+     * How many account-creation responses to drop after the ledger has committed. The next
+     * create with the same key still sees the original account.
+     */
+    var dropNextCreateResponses: Int = 0
+
     /** Runs while a transfer attempt is being handled, to simulate something happening meanwhile. */
     var onTransferAttempt: () -> Unit = {}
 
@@ -91,6 +103,9 @@ class FakeLedger : Dispatcher() {
 
     /** Every request, as "METHOD /path", in the order the server received them. */
     val requestLog: List<String> get() = synchronized(this) { requests.toList() }
+
+    /** How many accounts the ledger currently holds, including ones created by a dropped response. */
+    val accountCount: Int get() = synchronized(this) { accounts.size }
 
     fun addAccount(
         id: String,
@@ -199,9 +214,31 @@ class FakeLedger : Dispatcher() {
     }
 
     private fun handleCreateAccount(request: RecordedRequest): MockResponse {
-        val body = Json.parseToJsonElement(request.body!!.utf8()).jsonObject
+        val key = request.headers["Idempotency-Key"] ?: return problem(400, "Missing Idempotency-Key")
+        val bodyText = request.body!!.utf8()
+        val body = Json.parseToJsonElement(bodyText).jsonObject
+        val hash = "${body.text("name")}|${body.text("currencyCode")}|${body.getValue("openingBalanceMinor").jsonPrimitive.long}"
+
+        accountReceipts[key]?.let { existing ->
+            return if (existing.requestHash == hash) {
+                json(201, accountJson(accounts.getValue(existing.accountId)).toString())
+            } else {
+                problem(409, "This idempotency key was already used for a different request")
+            }
+        }
+
         val id = UUID.randomUUID().toString()
-        addAccount(id, body.getValue("openingBalanceMinor").jsonPrimitive.long, body.text("currencyCode"), body.text("name"))
+        addAccount(
+            id,
+            body.getValue("openingBalanceMinor").jsonPrimitive.long,
+            body.text("currencyCode"),
+            body.text("name"),
+        )
+        accountReceipts[key] = AccountReceipt(hash, id)
+        if (dropNextCreateResponses > 0) {
+            dropNextCreateResponses--
+            return droppedConnection()
+        }
         return json(201, accountJson(accounts.getValue(id)).toString())
     }
 

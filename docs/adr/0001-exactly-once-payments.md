@@ -88,6 +88,17 @@ confirmed. The age is recomputed on screen, without a database write.
 `Retry-After` on 429 or 503 delays the next try, capped at 300 seconds. A release build
 refuses a ledger URL that is not `https://`.
 
+## Account creation
+
+Demo wallet creation is the other write that must not run twice. Alice and Bob each get
+their own UUID key. Both keys are stored in `pending_setup` before the first request, and
+a retry after process death sends the same keys. The two accounts are written to Room in
+one transaction, together with clearing those keys.
+
+The app sends `Idempotency-Key` on `POST /api/v1/accounts`. `FakeLedger` replays a repeated
+key. Whether the real ledger-api honours that header on account creation is not verified
+here.
+
 ## Consequences
 
 - If the process dies after the server commits, the next run re-POSTs the same key, gets the
